@@ -191,7 +191,8 @@ local({
     fails(pp_index(c(3,2,1),3),"ascending")
     stopifnot(tail(pp_index(NULL,3)$labels,1)=="4")
   })
-  check("CSV import preserves numeric values, header names and explicit decimal conventions", {
+  check("CSV import preserves numeric values, header names and explicit decimal conventions", local({
+    # local() scopes on.exit to this check; otherwise it ran at suite end and deleted the last `path`.
     path <- tempfile(fileext=".csv"); on.exit(unlink(path),add=TRUE)
     writeLines(c('Period;Demand','1;10,5','2;12,5'),path)
     data <- pp_read_dataset(path,"example.csv",separator="auto",decimal=",")
@@ -200,7 +201,7 @@ local({
     close_to(pp_read_dataset(path,"example.csv")$Demand,c(10,20))
     writeLines(c('Period,Period','1,10'),path)
     fails(pp_read_dataset(path,"example.csv"),"unique")
-  })
+  }))
   check("Every method UI can be constructed with namespaced controls", {
     for (method in pp_catalog()$id) {
       html <- htmltools::renderTags(forecasting_method_ui(paste0("check_",method),method))$html
@@ -209,10 +210,15 @@ local({
     htmltools::renderTags(forecasting_ui("forecasting"))
   })
   check("Excel import reads the selected worksheet and preserves its numeric values", {
-    path <- readxl::readxl_example("datasets.xlsx")
-    data <- pp_read_dataset(path,"datasets.xlsx",sheet="mtcars")
+    # Project-owned workbook: readxl's bundled examples differ between installations.
+    path <- file.path(app_dir, "tests", "fixtures", "excel_two_sheets.xlsx")
+    stopifnot(file.exists(path))
+    data <- pp_read_dataset(path,"excel_two_sheets.xlsx",sheet="mtcars")
     stopifnot(nrow(data)==32L)
     close_to(data$mpg[1],21)
+    control <- pp_read_dataset(path,"excel_two_sheets.xlsx",sheet="Control")
+    stopifnot(nrow(control)==1L)
+    close_to(control$mpg[1],-1)
   })
   check("Data editing maps DT columns correctly and deletion uses the confirmed selection", {
     shiny::testServer(data_management_server,{
@@ -232,6 +238,32 @@ local({
       session$setInputs(add_row=3)
       session$setInputs(confirm_delete=2)
       stopifnot(nrow(rv$data)==2L)
+    })
+  })
+  check("Add row respects regular spacing and never guesses across gaps", {
+    shiny::testServer(data_management_server,{
+      session$setInputs(period_column="Period",target="Demand",time_unit="period")
+      rv$data <- data.frame(Period=c(2,4,6,8),Demand=1:4)
+      session$setInputs(add_row=1)
+      close_to(rv$data$Period[5],10)
+      stopifnot(is.na(rv$data$Demand[5]))
+      session$setInputs(table_cell_edit=list(row=5L,col=1L,value="5"))
+      close_to(bundle()$y,1:5)
+      rv$data <- data.frame(Period=7,Demand=3)
+      session$setInputs(add_row=2)
+      close_to(rv$data$Period[2],8)
+      rv$data <- data.frame(Period=c(0.5,1,1.5),Demand=1:3)
+      session$setInputs(add_row=3)
+      close_to(rv$data$Period[4],2)
+      rv$data <- data.frame(Period=c(2,4,8),Demand=1:3)
+      session$setInputs(add_row=4)
+      stopifnot(is.na(rv$data$Period[4]))
+      rv$data <- data.frame(Period=c(3,1,2),Demand=1:3)
+      session$setInputs(add_row=5)
+      stopifnot(is.na(rv$data$Period[4]))
+      rv$data <- data.frame(Period=as.Date(c("2026-01-01","2026-02-01")),Demand=1:2)
+      session$setInputs(add_row=6)
+      stopifnot(nrow(rv$data)==3L,is.na(rv$data$Period[3]))
     })
   })
   check("Shiny method module invalidates results when settings change", {

@@ -200,8 +200,20 @@ data_management_server <- function(id) {
       period <- input$period_column
       if (is.null(period) || !nzchar(period)) period <- if ("Period" %in% names(data)) "Period" else ""
       if (nzchar(period) && is.numeric(data[[period]]) && !inherits(data[[period]], c("Date", "POSIXt"))) {
-        existing <- data[[period]][is.finite(data[[period]])]
-        row[[period]] <- if (length(existing)) max(existing) + 1 else 1
+        # Continue the regular numeric sequence that pp_index() validates; never guess across gaps.
+        existing <- data[[period]]
+        row[[period]] <- if (!length(existing)) {
+          1
+        } else {
+          tryCatch({
+            idx <- pp_index(existing, length(existing), "period")
+            as.numeric(tail(idx$labels, 1L))
+          }, error = function(e) NA_real_)
+        }
+        if (is.na(row[[period]])) {
+          shiny::showNotification("The period sequence is irregular, so the new period was left empty. Enter it manually.",
+                                  type = "warning")
+        }
       }
       rv$data <- rbind(data, row)
       rownames(rv$data) <- NULL

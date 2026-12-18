@@ -1,0 +1,49 @@
+.facility-editor {
+  margin: 0 0 1.25rem;
+}
+.facility-editor-title {
+  display: block;
+  margin: 0 0 .4rem;
+}
+.facility-editor-grid {
+  max-width: 100%;
+  max-height: 26rem;
+  overflow: auto;
+}
+.facility-editor-grid table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.facility-editor-grid td, .facility-editor-grid th {
+  border: 1px solid #c4d1d8;
+  padding: 0;
+}
+.facility-editor-grid th {
+  position: sticky;
+  top: 0;
+  background: #edf3f6;
+}
+.facility-editor-grid input {
+  width: 100%;
+  min-width: 5.5em;
+  padding: .4em .55em;
+  color: #263b47;
+  background: transparent;
+  border: 0;
+}
+.facility-editor-grid input:focus {
+  outline: 2px solid #337ab7;
+  outline-offset: -2px;
+}
+.facility-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .5rem;
+}
+.facility-editor-raw textarea {
+  font-family: Consolas, monospace;
+  white-space: pre;
+}
+.facility-editor [hidden] { display: none; }

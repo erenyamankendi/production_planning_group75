@@ -1,8 +1,16 @@
 # EMU 341 Production Planning and Control - Group 75
 
-An R Shiny course application with shared data management, a four-group
-Forecasting workspace, and a learning curve module. Application text and code
-comments are in English.
+## Group members
+
+| Name | Student ID |
+|---|---|
+| Elif Yavuz | 2230469052 |
+| Eren Yaman Kendi | 2240469025 |
+| Metin Bera Süslü | |
+| Meltem Demirtaş | |
+
+An R Shiny course application for forecasting, aggregate planning, learning
+curves, facility layout and facility location. The modules share a common menu.
 
 ## Run locally
 
@@ -54,6 +62,25 @@ Seasonal ARIMA search requires an explicit season length and its checkbox.
 Model assumptions, optimizer failures and remaining residual correlation should
 be reviewed; a small historical error alone does not establish forecast quality.
 
+## Facility Layout and Facility Location (Assignment 4)
+
+Open either module from the main menu and edit the example cells. Use **Paste
+or resize table** to replace a table with a spreadsheet selection (including
+column headers) or CSV. The results recalculate as the inputs change. Layout
+matrices use department names to match rows and columns across tables.
+
+| Method | Results |
+| --- | --- |
+| From-to chart | Directed route costs, highlighted maximum cells, incoming and outgoing totals, and total handling cost. |
+| Assignment model | Minimum-cost Hungarian assignment. Enter `M` for a forbidden pair. Surplus locations receive zero-cost dummy machines. |
+| Pairwise exchange (CRAFT) | Starting and final centroids, cost and savings, and every candidate swap at each iteration through the final local optimum. |
+| Factor rating and break-even | Weighted site scores and ranks, total-cost lines, pairwise crossovers, and the cheapest sites at a selected volume. |
+| Load-distance and centre of gravity | Candidate rankings under rectilinear or Euclidean distance and the load-weighted centre of gravity. |
+| Single new facility | Sorted coordinates, cumulative loads and weighted-median solution ranges. The Euclidean solution shows the Weiszfeld iterations starting from the centre of gravity. |
+
+The two distance-based location methods share the same existing points within
+a session. The candidate sites are used only for the load-distance comparison.
+
 ## Verification and structure
 
 ```r
@@ -63,6 +90,10 @@ source("production_planning_group75/test_models.R") # From the parent workspace.
 Or run `Rscript --vanilla tests/run_tests.R` from this application directory.
 The suite checks numerical reference cases, initialization, period validation,
 CSV/XLSX input and module result invalidation.
+
+Run `Rscript --vanilla tests/run_facilities.R` for the Assignment 4 numerical
+references and `Rscript --vanilla tests/run_facility_integration.R` for Shiny
+input changes and validation.
 
 - `app.R`: common application navigation and module wiring.
 - `R/data_management.R`: shared dataset editing and validation.

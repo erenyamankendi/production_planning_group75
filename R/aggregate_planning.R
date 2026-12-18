@@ -9,29 +9,35 @@ aggregate_planning_ui <- function(id) {
   layout <- shiny::sidebarLayout(
     shiny::sidebarPanel(
       shiny::h4("Planning data"),
-      shiny::fileInput(ns("file"), "Upload Excel or CSV", accept = c(".xlsx", ".csv")),
-      shiny::uiOutput(ns("worksheet_ui")),
-      shiny::tags$details(shiny::tags$summary("CSV import settings"),
-        shiny::selectInput(ns("separator"), "CSV separator",
-          c("Detect automatically" = "auto", "Comma" = ",", "Semicolon" = ";", "Tab" = "tab")),
-        shiny::selectInput(ns("decimal"), "CSV decimal mark", c("Point (.)" = ".", "Comma (,)" = ","))),
-      shiny::uiOutput(ns("columns_ui")),
-      shiny::hr(),
-      shiny::h4("Units"),
-      shiny::textInput(ns("demand_unit"), "Demand unit in file", placeholder = "e.g. boxes"),
-      shiny::textInput(ns("planning_unit"), "Planning quantity unit", placeholder = "e.g. pieces"),
-      shiny::uiOutput(ns("demand_conversion_ui")),
-      shiny::textInput(ns("days_unit"), "Working time unit in file", placeholder = "e.g. days"),
-      shiny::uiOutput(ns("days_conversion_ui")),
-      shiny::textInput(ns("currency"), "Cost currency", placeholder = "e.g. TRY"),
-      shiny::helpText("Review the imported units and fill in any missing units. Use the planning quantity unit for stock, costs and productivity.")),
+      shiny::radioButtons(ns("source"), "Demand source",
+        c("Upload Excel or CSV" = "file", "Use Forecasting Result" = "forecast")),
+      shiny::conditionalPanel("input.source === 'file'", ns = ns,
+        shiny::fileInput(ns("file"), "Upload Excel or CSV", accept = c(".xlsx", ".csv")),
+        shiny::uiOutput(ns("worksheet_ui")),
+        shiny::tags$details(shiny::tags$summary("CSV import settings"),
+          shiny::selectInput(ns("separator"), "CSV separator",
+            c("Detect automatically" = "auto", "Comma" = ",", "Semicolon" = ";", "Tab" = "tab")),
+          shiny::selectInput(ns("decimal"), "CSV decimal mark", c("Point (.)" = ".", "Comma (,)" = ","))),
+        shiny::uiOutput(ns("columns_ui")),
+        shiny::hr(),
+        shiny::h4("Units"),
+        shiny::textInput(ns("demand_unit"), "Demand unit in file", placeholder = "e.g. boxes"),
+        shiny::textInput(ns("planning_unit"), "Planning quantity unit", placeholder = "e.g. pieces"),
+        shiny::uiOutput(ns("demand_conversion_ui")),
+        shiny::textInput(ns("days_unit"), "Working time unit in file", placeholder = "e.g. days"),
+        shiny::uiOutput(ns("days_conversion_ui")),
+        shiny::helpText("Review the imported units and fill in any missing units. Use the planning quantity unit for stock, costs and productivity.")),
+      shiny::textInput(ns("currency"), "Cost currency", placeholder = "e.g. TRY")),
     shiny::mainPanel(
       shiny::h3("Aggregate Planning"),
-      pp_presentation_hint("Planning flow", "Load demand and working days, enter costs and stock targets, then choose a method below."),
+      pp_presentation_hint("Planning flow", "Upload a planning file or use a forecast, enter working days if needed, then set costs and stock targets."),
       shiny::uiOutput(ns("status")),
       shiny::h4("Period preview"),
-      shiny::p("Double-click a period name to edit it. The row order is the planning order."),
-      DT::DTOutput(ns("period_preview")),
+      shiny::conditionalPanel("input.source === 'file'", ns = ns,
+        shiny::p("Double-click a period name to edit it. The row order is the planning order."),
+        DT::DTOutput(ns("period_preview"))),
+      shiny::conditionalPanel("input.source === 'forecast'", ns = ns,
+        shiny::uiOutput(ns("forecast_fields"))),
       shiny::fluidRow(
         shiny::column(6,
           shiny::h4("Workforce and inventory"),
@@ -60,7 +66,7 @@ aggregate_planning_ui <- function(id) {
   shiny::tagList(layout, ap_results_ui(shiny::NS(ns("methods"))))
 }
 
-aggregate_planning_server <- function(id) {
+aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     unit_text <- function(value) ap_normalize_unit(if (is.null(value)) "" else value, explicit = TRUE)
     number <- function(value, label, positive = FALSE, whole = FALSE) {
@@ -71,6 +77,64 @@ aggregate_planning_server <- function(id) {
       }
       value
     }
+    using_forecast <- shiny::reactive(identical(input$source, "forecast"))
+    transferred <- shiny::reactiveVal(NULL)
+    pending <- shiny::reactiveVal(NULL)
+    accept_forecast <- function(snapshot) {
+      transferred(snapshot)
+      shiny::updateRadioButtons(session, "source", selected = "forecast")
+      if (!is.null(show_planning)) show_planning()
+    }
+    if (!is.null(forecast_offer)) {
+      shiny::observeEvent(forecast_offer(), {
+        snapshot <- forecast_offer()
+        if (is.null(input$file) && is.null(transferred())) {
+          accept_forecast(snapshot)
+          return()
+        }
+        pending(snapshot)
+        shiny::showModal(shiny::modalDialog(
+          title = "Switch planning demand to this forecast?",
+          shiny::p(sprintf("Use the %s forecast for period %s. Enter working days and the demand unit, then run the plan again.",
+            snapshot$series, snapshot$period)),
+          shiny::p("Any uploaded file stays available under Upload Excel or CSV."),
+          footer = shiny::tagList(shiny::actionButton(session$ns("cancel_forecast"), "Cancel"),
+            shiny::actionButton(session$ns("apply_forecast"), "Use forecast", class = "btn-primary"))))
+      })
+      shiny::observeEvent(input$apply_forecast, {
+        snapshot <- pending()
+        shiny::req(snapshot)
+        pending(NULL)
+        shiny::removeModal()
+        accept_forecast(snapshot)
+      })
+      shiny::observeEvent(input$cancel_forecast, {
+        pending(NULL)
+        shiny::removeModal()
+      })
+    }
+    forecast_field_id <- function(snapshot, name) paste0("forecast_", name, "_", snapshot$revision)
+    output$forecast_fields <- shiny::renderUI({
+      snapshot <- transferred()
+      if (is.null(snapshot)) return(shiny::p("Run a forecast and select Send to Aggregate Planning."))
+      field <- function(name) session$ns(forecast_field_id(snapshot, name))
+      shiny::tagList(
+        shiny::p(sprintf("Source: %s (%s)", snapshot$series, snapshot$method)),
+        shiny::fluidRow(
+          shiny::column(4, shiny::textInput(field("period"), "Period", snapshot$period)),
+          shiny::column(4, shiny::div(class = "form-group", shiny::tags$strong("Demand Forecast"),
+            shiny::p(format(snapshot$demand, digits = 8, trim = TRUE)))),
+          shiny::column(4, shiny::numericInput(field("days"), "Working Days", NA_real_, min = 0, step = 1))),
+        shiny::textInput(field("unit"), "Demand and planning unit", placeholder = "e.g. pieces"),
+        shiny::helpText("Enter the facility's scheduled working days. Use the forecast's unit for stock, costs and productivity."))
+    })
+    forecast_field <- function(snapshot, name) input[[forecast_field_id(snapshot, name)]]
+    planning_unit <- shiny::reactive({
+      if (!using_forecast()) return(unit_text(input$planning_unit))
+      snapshot <- transferred()
+      if (is.null(snapshot)) return("")
+      unit_text(forecast_field(snapshot, "unit"))
+    })
     is_excel <- shiny::reactive({
       !is.null(input$file) && tolower(tools::file_ext(input$file$name)) == "xlsx"
     })
@@ -145,6 +209,16 @@ aggregate_planning_server <- function(id) {
     renamed <- shiny::reactiveVal(NULL)
     shiny::observeEvent(list(imported(), input$period_column), renamed(NULL), priority = 10)
     periods <- shiny::reactive({
+      if (using_forecast()) {
+        snapshot <- transferred()
+        if (is.null(snapshot)) pp_stop("Send a forecast from Forecasting to start.")
+        label <- forecast_field(snapshot, "period")
+        if (is.null(label) || !nzchar(trimws(label))) pp_stop("Enter a period name for the forecast.")
+        days <- number(forecast_field(snapshot, "days"), "working days", whole = TRUE)
+        if (!nzchar(planning_unit())) pp_stop("Enter the demand and planning unit for the forecast.")
+        data <- data.frame(period = label, demand = snapshot$demand, days = days)
+        return(ap_prepare_periods(data, "period", "demand", "days"))
+      }
       data <- imported()
       if (is.null(data)) pp_stop("Upload a planning dataset to start.")
       if (inherits(data, "error")) pp_stop(paste("Import failed.", conditionMessage(data)))
@@ -185,11 +259,11 @@ aggregate_planning_server <- function(id) {
       costs <- vapply(names(ap_cost_labels), function(field) {
         number(input[[field]], tolower(ap_cost_labels[[field]]))
       }, numeric(1), USE.NAMES = TRUE)
-      list(periods = data, unit = unit_text(input$planning_unit), currency = currency, costs = costs,
+      list(periods = data, unit = planning_unit(), currency = currency, costs = costs,
         starting_workforce = number(input$starting_workforce, "starting workforce", whole = TRUE),
         starting_inventory = number(input$starting_inventory, "starting inventory"),
         ending_inventory = number(input$ending_inventory, "ending inventory"), ending_mode = input$ending_mode,
-        k = k())
+        k = k(), forecast_revision = if (using_forecast()) transferred()$revision)
     })
     output$status <- shiny::renderUI({
       state <- tryCatch(bundle(), error = identity)
@@ -198,6 +272,7 @@ aggregate_planning_server <- function(id) {
     })
     output$period_preview <- DT::renderDT({
       input$period_preview_cell_edit
+      shiny::req(!using_forecast())
       data <- tryCatch(periods(), error = function(e) NULL)
       shiny::req(!is.null(data))
       names(data) <- c("Period", sprintf("Demand (%s)", unit_text(input$planning_unit)), "Working days")
@@ -205,6 +280,7 @@ aggregate_planning_server <- function(id) {
                     options = list(ordering = FALSE, pageLength = 12L, dom = "tip"))
     }, server = FALSE)
     shiny::observeEvent(input$period_preview_cell_edit, {
+      shiny::req(!using_forecast())
       data <- tryCatch(periods(), error = function(e) NULL)
       edit <- input$period_preview_cell_edit
       shiny::req(!is.null(data), edit$col == 0L, edit$row >= 1L, edit$row <= nrow(data))

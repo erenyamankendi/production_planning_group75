@@ -65,6 +65,7 @@ forecasting_method_ui <- function(id, method) {
       controls, shiny::hr(), shiny::actionButton(ns("run"), "Run Forecast", class = "btn-primary", icon = shiny::icon("play"))),
     shiny::mainPanel(shiny::h3(label), pp_forecast_hint(method), shiny::uiOutput(ns("status")),
       shiny::h4(shiny::textOutput(ns("next_forecast"))),
+      shiny::uiOutput(ns("send_forecast_ui")),
       shiny::tabsetPanel(
         shiny::tabPanel("Forecast", shiny::plotOutput(ns("forecast_plot"), height = "340px"),
           shiny::h4("MAD, MSE and MAPE"),
@@ -86,7 +87,7 @@ forecasting_method_ui <- function(id, method) {
       )))
 }
 
-forecasting_method_server <- function(id, method, data_bundle) {
+forecasting_method_server <- function(id, method, data_bundle, send_forecast = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     parameters <- shiny::reactive({
       params <- list(n = input$n, search_max = input$search_max,
@@ -143,6 +144,41 @@ forecasting_method_server <- function(id, method, data_bundle) {
       result <- ready(); shiny::req(result)
       sprintf("Next-period forecast: %s", format(result$forecast, digits = 7, trim = TRUE))
     })
+    if (is.function(send_forecast)) {
+      catalog <- pp_catalog()
+      label <- catalog$label[match(method, catalog$id)]
+      transfer <- shiny::reactive({
+        result <- ready()
+        if (is.null(result)) return(NULL)
+        demand <- result$forecast
+        if (!is.numeric(demand) || length(demand) != 1L || !is.finite(demand) || demand < 0) {
+          return(list(message = "Aggregate Planning accepts finite, non-negative demand forecasts."))
+        }
+        data <- current()$data
+        period <- tail(as.character(data$labels), 1L)
+        series <- as.character(data$name)
+        if (length(data$labels) != length(result$actual) + 1L || length(series) != 1L ||
+            anyNA(c(period, series)) || any(!nzchar(trimws(c(period, series))))) {
+          return(list(message = "A next-period label and a series name are required for Aggregate Planning."))
+        }
+        list(payload = list(period = period, demand = demand, series = series, method = label))
+      })
+      output$send_forecast_ui <- shiny::renderUI({
+        candidate <- transfer()
+        if (is.null(candidate)) return(NULL)
+        if (!is.null(candidate$message)) return(shiny::p(class = "help-block", candidate$message))
+        shiny::actionButton(session$ns("send_forecast"), "Send to Aggregate Planning")
+      })
+      shiny::observeEvent(input$send_forecast, {
+        candidate <- transfer()
+        if (is.null(candidate$payload)) {
+          message <- if (is.null(candidate)) "Run Forecast to send a current result." else candidate$message
+          shiny::showNotification(message, type = "warning")
+          return()
+        }
+        send_forecast(candidate$payload)
+      }, ignoreInit = TRUE)
+    }
     output$accuracy_scope <- shiny::renderText({
       result <- ready(); shiny::req(result)
       metrics <- result$metrics
@@ -272,10 +308,12 @@ forecasting_ui <- function(id) {
   do.call(shiny::tabsetPanel, c(list(id = ns("group")), groups))
 }
 
-forecasting_server <- function(id, data_bundle) {
+forecasting_server <- function(id, data_bundle, send_forecast = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     catalog <- pp_catalog()
-    modules <- lapply(catalog$id, function(method) forecasting_method_server(paste0("method_", method), method, data_bundle))
+    modules <- lapply(catalog$id, function(method) {
+      forecasting_method_server(paste0("method_", method), method, data_bundle, send_forecast = send_forecast)
+    })
     stats::setNames(modules, catalog$id)
   })
 }
