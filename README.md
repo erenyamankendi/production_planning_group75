@@ -8,6 +8,7 @@
 | Eren Yaman Kendi | 2240469025 |
 | Metin Bera Süslü | |
 | Meltem Demirtaş | |
+| Ömer Faruk Fidan | 2210469074 |
 
 An R Shiny course application for forecasting, aggregate planning, learning
 curves, facility layout and facility location. The modules share a common menu.
