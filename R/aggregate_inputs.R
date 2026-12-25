@@ -1,22 +1,31 @@
 ap_unit_suffix_pattern <- "\\s*(?:\\(([^()]*)\\)|\\[([^\\[\\]]*)\\])\\s*$"
 
+# Header keys keep letters and digits only. Turkish letters become plain Latin letters first (byte by byte on
+# UTF-8 text, so in any session locale), which lets "Dönem" or "Çalışma günü" match their aliases.
 ap_header_key <- function(header) {
-  gsub("[^a-z0-9]", "", tolower(header))
+  from <- c("\u00e7", "\u011f", "\u0131", "\u00f6", "\u015f", "\u00fc", "\u00c7", "\u011e", "\u0130", "\u00d6", "\u015e", "\u00dc")
+  to <- c("c", "g", "i", "o", "s", "u", "c", "g", "i", "o", "s", "u")
+  header <- as.character(header)
+  for (k in seq_along(from)) header <- gsub(from[k], to[k], header, fixed = TRUE, useBytes = TRUE)
+  tolower(gsub("[^A-Za-z0-9]", "", header, useBytes = TRUE))
 }
 
 ap_days_headers <- c("daycount", "days", "workingday", "workingdays", "workday", "workdays",
-                     "businessdays", "numberofworkingdays", "numberofworkdays")
-ap_hours_headers <- c("workinghour", "workinghours", "workhour", "workhours", "numberofworkinghours")
+                     "businessdays", "numberofworkingdays", "numberofworkdays",
+                     "calismagunu", "calismagunleri", "calismagunusayisi", "isgunu", "isgunleri", "isgunusayisi", "gunsayisi")
+ap_hours_headers <- c("workinghour", "workinghours", "workhour", "workhours", "numberofworkinghours",
+                      "calismasaati", "calismasaatleri", "issaati", "mesaisaati")
 
 ap_guess_columns <- function(data) {
   columns <- names(data)
   keys <- ap_header_key(sub(ap_unit_suffix_pattern, "", columns, perl = TRUE))
   roles <- list(
     period = c("period", "periodname", "periodnames", "periodlabel", "month", "monthname",
-               "quarter", "week", "year", "day", "date", "time"),
+               "quarter", "week", "year", "day", "date", "time",
+               "donem", "donemadi", "tarih", "ay", "hafta", "ceyrek", "yil"),
     demand = c("demand", "demandforecast", "demandforecasts", "forecastdemand", "forecasteddemand",
-               "forecast", "forecasts"),
-    days = c(ap_days_headers, ap_hours_headers, "workingtime", "worktime")
+               "forecast", "forecasts", "talep", "taleptahmini", "tahmin", "tahminler", "tahminedilentalep"),
+    days = c(ap_days_headers, ap_hours_headers, "workingtime", "worktime", "calismasuresi")
   )
   vapply(roles, function(aliases) {
     candidates <- columns[keys %in% aliases]
@@ -78,12 +87,13 @@ ap_detect_units <- function(data, demand_column, days_column) {
     ""
   }
   c(demand = detect(demand_column, c("demandunit", "demandunits", "demandforecastunit",
-                                    "demandforecastunits", "forecastunit", "forecastunits")),
+                                    "demandforecastunits", "forecastunit", "forecastunits", "talepbirimi")),
     days = detect(days_column, c("workingdayunit", "workingdaysunit", "workingdaysunits",
                                 "workdaysunit", "workdaysunits", "businessdaysunit", "businessdaysunits",
                                 "daysunit", "daysunits", "workingtimeunit", "workingtimeunits",
                                 "worktimeunit", "worktimeunits", "workinghoursunit", "workinghoursunits",
-                                "workhoursunit", "workhoursunits"), infer_time_unit = TRUE))
+                                "workhoursunit", "workhoursunits", "calismasuresibirimi", "calismagunubirimi"),
+                infer_time_unit = TRUE))
 }
 
 ap_prepare_periods <- function(data, period_column, demand_column, days_column, decimal = ".", days_factor = 1) {

@@ -11,10 +11,13 @@ ap_round_plan <- function(request, plan) {
 
   method <- request$method
   idle_cost <- if (identical(method, "lp") && isTRUE(request$allow_idle)) request$idle_cost else 0
+  heuristic <- method %in% c("chase", "level", "mixed")
   solve <- function(selected_settings) {
-    if (method %in% c("chase", "level")) {
-      raw <- ap_regular_plan(rounded, selected_settings$k * selected_settings$periods$days)
-    } else if (method %in% c("mixed", "lp")) {
+    if (heuristic) {
+      # Round each workforce level up in period order; stock left by rounding lowers the next requirement.
+      starts <- ap_segment_starts(selected_settings, method, request$change_periods)
+      raw <- ap_segment_plan(selected_settings, starts, whole = TRUE)
+    } else if (identical(method, "lp")) {
       raw <- ap_review_linear_plan(request, settings = selected_settings, workforce = rounded)
     } else {
       pp_stop("The transportation plan requires a whole starting workforce for this comparison.")
@@ -24,7 +27,8 @@ ap_round_plan <- function(request, plan) {
 
   checked <- tryCatch(solve(settings), error = identity)
   if (!inherits(checked, "error")) {
-    return(list(plan = checked, status = "feasible", message = "The rounded workforce plan meets the selected settings."))
+    return(list(plan = checked, status = "feasible", message = paste("The rounded workforce plan meets the selected settings.",
+      if (heuristic && !identical(method, "level")) "Each level is rounded up in period order, and stock left by rounding lowers the next requirement.")))
   }
   if (identical(settings$ending_mode, "exact")) {
     minimum <- settings

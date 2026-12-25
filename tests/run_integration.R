@@ -25,15 +25,30 @@ local({
       do.call(session$setInputs,setNames(list(1),paste0("forecasting-method_",id,"-run")))
       result <- methods[[id]]$result()
       stopifnot(!is.null(result),is.finite(result$forecast),result$metrics$count>0)
+      do.call(session$setInputs,setNames(list(3),paste0("forecasting-method_",id,"-horizon")))
+      later <- methods[[id]]$ahead()
+      stopifnot(identical(methods[[id]]$result(),result),is.data.frame(later),identical(later$Period,c("49","50","51")),
+        isTRUE(all.equal(later$Forecast[1],result$forecast)),all(is.finite(later$Forecast)))
     }
     session$setInputs(`data-table_cell_edit`=list(row=1L,col=1L,value="94"))
-    stopifnot(all(vapply(methods,function(module)is.null(module$result()),logical(1))))
+    stopifnot(all(vapply(methods,function(module)is.null(module$result())&&is.null(module$ahead()),logical(1))))
     session$setInputs(`data-table_cell_edit`=list(row=1L,col=1L,value=""))
     stopifnot(!is.null(tryCatch({dataset();NULL},error=identity)))
     session$setInputs(`data-table_cell_edit`=list(row=1L,col=1L,value="93"))
     stopifnot(length(dataset()$y)==48L)
+    # The N search is scored on later periods only, so the screen also states the errors of every listed forecast.
+    do.call(session$setInputs,setNames(list("auto",2),paste0("forecasting-method_moving_average-",c("parameter_mode","run"))))
+    fit <- methods$moving_average$result()
+    listed <- which(!is.na(fit$errors))
+    scope <- output$`forecasting-method_moving_average-accuracy_scope`
+    stopifnot(length(listed)>fit$metrics$count,
+      grepl(sprintf("(%d observations)",fit$metrics$count),scope,fixed=TRUE),
+      grepl(sprintf("Over all %d forecasts in the table below: MAD %s, MSE %s",length(listed),
+        format(mean(abs(fit$errors[listed])),digits=7),format(mean(fit$errors[listed]^2),digits=7)),scope,fixed=TRUE))
+    search <- paste(unlist(output$`forecasting-method_moving_average-search_table`),collapse=" ")
+    stopifnot(grepl("Lowest MSE",search,fixed=TRUE),grepl("First evaluated period",search,fixed=TRUE))
   })
-  cat("PASS: all 12 modules share uploaded data, calculate, invalidate together and block incomplete data.\n")
+  cat("PASS: all 12 modules share uploaded data, calculate, forecast three periods ahead, invalidate together and block incomplete data.\n")
   y <- data$Demand
   cutoff <- length(y)-4L
   base <- y[seq_len(cutoff)]

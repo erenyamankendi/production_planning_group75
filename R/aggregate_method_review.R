@@ -25,7 +25,7 @@ ap_method_review_ui <- function(id) {
       shiny::actionButton(ns("remove_family"), "Remove last family")),
     shiny::conditionalPanel(paste0(active, " === 'mixed'"), ns = ns,
       shiny::selectizeInput(ns("change_periods"), "Periods when workforce can change", choices = character(), multiple = TRUE),
-      shiny::helpText("Workforce remains at the preceding level in other periods.")),
+      shiny::helpText("Each selected period starts a new workforce level: the smallest constant level that covers cumulative net demand until the next change, after the stock carried in. Other periods keep the preceding workforce.")),
     shiny::conditionalPanel(lp, ns = ns,
       shiny::checkboxInput(ns("allow_overtime"), "Allow overtime"),
       shiny::checkboxInput(ns("allow_idle"), "Allow idle time"),
@@ -159,9 +159,6 @@ ap_review_capacity <- function(request, settings) {
 }
 
 ap_review_linear_plan <- function(request, settings = request$settings, workforce = NULL) {
-  if (identical(request$method, "mixed")) {
-    return(ap_linear_plan(settings, change_periods = request$change_periods, workforce = workforce))
-  }
   capacity <- ap_review_capacity(request, settings)
   ap_linear_plan(settings, allow_overtime = request$allow_overtime, allow_idle = request$allow_idle,
     allow_subcontract = request$allow_subcontract, overtime_limit = capacity$overtime,
@@ -175,14 +172,20 @@ ap_run_review <- function(request) {
   raw <- switch(method,
     chase = ap_chase_plan(settings),
     level = ap_level_plan(settings),
-    mixed = ap_review_linear_plan(request),
+    mixed = ap_mixed_plan(settings, request$change_periods),
     lp = ap_review_linear_plan(request), {
       capacity <- ap_review_capacity(request, settings)
       overtime <- pmin(capacity$overtime, capacity$ratio * settings$starting_workforce * settings$k * settings$periods$days)
       ap_transport_plan(settings, overtime_limit = overtime, subcontract_limit = capacity$subcontract,
         method = sub("^transport_", "", method))
     })
-  plan <- ap_check_plan(settings, raw, idle_cost = request$idle_cost)
+  plan <- tryCatch(ap_check_plan(settings, raw, idle_cost = request$idle_cost), error = function(e) {
+    if (identical(method, "mixed") && !length(request$change_periods)) {
+      pp_stop(paste(conditionMessage(e), "No period is selected under 'Periods when workforce can change',",
+                    "so the workforce stays at the starting level in every period."))
+    }
+    stop(e)
+  })
   split <- if (!is.null(request$families)) ap_disaggregate(plan$rows$production, request$families)
   rounding <- ap_round_plan(request, plan)
   rounded_split <- NULL

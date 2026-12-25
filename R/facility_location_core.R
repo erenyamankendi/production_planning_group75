@@ -69,7 +69,39 @@ loc_break_even <- function(sites, fixed, variable, volume) {
     status[slopes_differ] <- ifelse(q[slopes_differ] < 0, "negative volume", "crossing")
     crossovers <- data.frame(site_a = sites[a], site_b = sites[b], volume = q, status = status)
   }
-  list(costs = costs, cheapest = sites[loc_equal(total, min(total))], crossovers = crossovers)
+  list(costs = costs, cheapest = sites[loc_equal(total, min(total))], crossovers = crossovers,
+       ranges = loc_cost_envelope(sites, fixed, variable))
+}
+
+# Volume ranges where each site has the lowest total cost F + vQ (the lower envelope of the cost
+# lines for Q >= 0). Start with the lowest fixed cost; a line with a lower variable cost takes over
+# at the earliest crossing, and the line that falls fastest wins when several cross at one volume.
+loc_cost_envelope <- function(sites, fixed, variable) {
+  same <- function(a, b) abs(a - b) <= 1e-12 * pmax(1, abs(a), abs(b))
+  group <- function(i) which(same(fixed, fixed[i]) & same(variable, variable[i]))
+  start <- which(same(fixed, min(fixed)))
+  current <- start[which.min(variable[start])]
+  from <- 0
+  rows <- list()
+  repeat {
+    steeper <- which(variable < variable[current] & !same(variable, variable[current]))
+    crossing <- (fixed[steeper] - fixed[current]) / (variable[current] - variable[steeper])
+    ahead <- steeper[crossing >= from | same(crossing, from)]
+    if (!length(ahead)) {
+      rows[[length(rows) + 1L]] <- data.frame(from = from, to = Inf, site = paste(sites[group(current)], collapse = ", "))
+      break
+    }
+    crossing <- (fixed[ahead] - fixed[current]) / (variable[current] - variable[ahead])
+    first <- min(crossing)
+    tied <- ahead[same(crossing, first)]
+    following <- tied[which.min(variable[tied])]
+    if (first > from && !same(first, from)) {
+      rows[[length(rows) + 1L]] <- data.frame(from = from, to = first, site = paste(sites[group(current)], collapse = ", "))
+    }
+    current <- following
+    from <- max(from, first)
+  }
+  do.call(rbind, rows)
 }
 
 loc_points <- function(points, with_load = TRUE) {

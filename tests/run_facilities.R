@@ -139,6 +139,39 @@ local({
   stopifnot(identical(unname(loc_break_even(sites, fixed, variable, 10)$cheapest), "B"))
   cat("PASS cost at volume, pairwise crossovers, parallel/coincident lines and cheapest-site ties.\n")
 
+  # Lecture example (AC Delco) and final study problem 3: the volume ranges of the crossover chart.
+  delco <- loc_break_even(c("Akron", "Bowling Green", "Chicago"), c(30000, 60000, 110000), c(75, 45, 25), 2000)
+  stopifnot(identical(delco$ranges$site, c("Akron", "Bowling Green", "Chicago")))
+  near(delco$ranges$from, c(0, 1000, 2500)); near(delco$ranges$to, c(1000, 2500, Inf))
+  near(120 * 2000 - min(delco$costs$total_cost), 90000)
+  final_p3 <- loc_break_even(c("Ankara", "Eskisehir", "Kocaeli"), c(2e6, 3.5e6, 6e6), c(900, 600, 350), 6000)
+  near(final_p3$ranges$from, c(0, 5000, 10000)); stopifnot(identical(final_p3$ranges$site, c("Ankara", "Eskisehir", "Kocaeli")))
+  # Identical lines share a range, a line above the envelope never appears, and three lines may meet at one volume.
+  stopifnot(identical(loc_cost_envelope(c("A", "B", "C", "D"), c(10, 10, 30, 50), c(5, 5, 1, 1))$site, c("A, B", "C")),
+            identical(loc_cost_envelope(c("A", "B", "C"), c(0, 10, 20), c(3, 2, 1))$site, c("A", "C")))
+  # Brute force: at volumes inside every range, its site has the lowest cost; at other volumes no range claims it.
+  set.seed(4)
+  for (case in 1:400) {
+    n <- sample(1:6, 1)
+    fixed <- round(runif(n, 0, 100)); variable <- round(runif(n, 0, 10))
+    if (case %% 3 == 0) { fixed[n] <- fixed[1]; variable[n] <- variable[1] }
+    names <- paste0("S", seq_len(n))
+    ranges <- loc_cost_envelope(names, fixed, variable)
+    stopifnot(ranges$from[1] == 0, is.infinite(ranges$to[nrow(ranges)]),
+              all(head(ranges$to, -1) == ranges$from[-1]), all(ranges$to > ranges$from))
+    edges <- c(ranges$from, head(ranges$to, -1))
+    for (row in seq_len(nrow(ranges))) {
+      upper <- if (is.finite(ranges$to[row])) ranges$to[row] else ranges$from[row] + 1000
+      for (q in seq(ranges$from[row], upper, length.out = 7)[2:6]) {
+        cost <- fixed + variable * q
+        best <- names[abs(cost - min(cost)) <= 1e-9 * max(1, min(cost))]
+        if (any(abs(q - edges) < 1e-9)) next
+        stopifnot(setequal(strsplit(ranges$site[row], ", ", fixed = TRUE)[[1]], best))
+      }
+    }
+  }
+  cat("PASS cheapest site by volume range: lecture example, course problem 3 and a brute-force search.\n")
+
   points <- data.frame(name = c("West", "East", "North"), x = c(0, 4, 2),
                        y = c(0, 0, 2), load = c(1, 1, 1))
   candidates <- data.frame(name = c("Centre", "Corner"), x = c(2, 0), y = c(0, 0))

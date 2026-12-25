@@ -29,10 +29,12 @@ facility_location_ui <- function(id) {
             shiny::column(5, shiny::h4("Site costs"),
               facility_table_input(ns("costs"), "Fixed and variable costs", costs,
                 help = "Enter a fixed cost and a variable cost per unit for each site, all in the same currency."),
-              shiny::numericInput(ns("volume"), "Production volume (units)", 6000, min = 0)),
+              shiny::numericInput(ns("volume"), "Production volume (units)", 6000, min = 0),
+              shiny::numericInput(ns("price"), "Selling price per unit (optional, for profit)", NA_real_, min = 0)),
             shiny::column(7, shiny::h4("Costs at the selected volume"),
               shiny::uiOutput(ns("cheapest")), DT::DTOutput(ns("site_costs")),
               shiny::h4("Total cost by volume"), shiny::plotOutput(ns("cost_plot"), height = "310px"),
+              shiny::h4("Cheapest site by volume range"), DT::DTOutput(ns("ranges")),
               shiny::h4("Pairwise crossover volumes"), DT::DTOutput(ns("crossovers"))))))),
     shiny::conditionalPanel("input.method === 'load' || input.method === 'single'", ns = ns,
       shiny::fluidRow(
@@ -116,8 +118,9 @@ facility_location_server <- function(id) {
     }, error = identity))
     single <- shiny::reactive(tryCatch(loc_single_facility(points()), error = identity))
 
-    number <- function(x) format(x, digits = 8, trim = TRUE)
-    coordinate <- function(x, y) sprintf("(%s, %s)", number(x), number(y))
+    number <- function(x) format(x, digits = 8, trim = TRUE, big.mark = ",")
+    plain <- function(x) format(x, digits = 8, trim = TRUE)
+    coordinate <- function(x, y) sprintf("(%s, %s)", plain(x), plain(y))
     report <- function(result, message) {
       if (inherits(result, "error")) return(shiny::div(class = "alert alert-warning", conditionMessage(result)))
       shiny::p(class = "pp-hint", message)
@@ -143,9 +146,22 @@ facility_location_server <- function(id) {
     }, server = FALSE)
     output$cheapest <- shiny::renderUI({
       result <- break_even()
-      report(result, sprintf("At %s units, the lowest total cost is %s (%s).",
-        number(input$volume), number(min(result$costs$total_cost)), paste(result$cheapest, collapse = ", ")))
+      report(result, {
+        lowest <- min(result$costs$total_cost)
+        price <- input$price
+        profit <- if (is.numeric(price) && length(price) == 1L && is.finite(price) && price >= 0)
+          sprintf(" Profit at a price of %s: %s x %s - %s = %s.", number(price), number(price), number(input$volume),
+                  number(lowest), number(price * input$volume - lowest)) else ""
+        sprintf("At %s units, the lowest total cost is %s (%s).%s", number(input$volume), number(lowest),
+                paste(result$cheapest, collapse = ", "), profit)
+      })
     })
+    output$ranges <- DT::renderDT({
+      ranges <- available(break_even())$ranges
+      from <- ap_format_number(ranges$from)
+      span <- ifelse(is.finite(ranges$to), paste(from, "to", ap_format_number(ranges$to)), paste(from, "and above"))
+      table_output(data.frame(span, ranges$site), c("Volume range", "Cheapest site"))
+    }, server = FALSE)
     output$site_costs <- DT::renderDT({
       costs <- available(break_even())$costs
       table_output(costs[c("site", "fixed", "variable", "total_cost")],
@@ -182,8 +198,9 @@ facility_location_server <- function(id) {
           if (range[1] == range[2]) return(number(range[1]))
           sprintf("[%s, %s]", number(range[1]), number(range[2]))
         }
-        sprintf("The optimum spans x = %s and y = %s. The minimum load-distance is %s. Half the total load is %s.",
-          interval(fit$x_range), interval(fit$y_range), number(fit$cost), number(sum(fit$x_table$weight) / 2))
+        single_point <- fit$x_range[1] == fit$x_range[2] && fit$y_range[1] == fit$y_range[2]
+        sprintf("The optimum %s x = %s and y = %s. The minimum load-distance is %s. Half the total load is %s.",
+          if (single_point) "is at" else "spans", interval(fit$x_range), interval(fit$y_range), number(fit$cost), number(sum(fit$x_table$weight) / 2))
       })
     })
     sorted_table <- function(axis) {

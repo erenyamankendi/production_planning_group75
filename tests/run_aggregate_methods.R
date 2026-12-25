@@ -26,7 +26,13 @@ local({
     c(demand = "units", days = "days")))
   unit_data[["Demand Units"]] <- "boxes"
   stopifnot(ap_detect_units(unit_data, "Demand (units)", "Working Days [days]")[["demand"]] == "")
-  cat("PASS unit suffixes stay distinct from explicit unit metadata.\n")
+  # Turkish headers find the same roles as English ones, in any session locale.
+  turkish <- data.frame(a = "Ocak", b = 1, c = 22, d = "adet")
+  names(turkish) <- c("D\u00f6nem", "Talep", "\u00c7al\u0131\u015fma g\u00fcn\u00fc", "Talep birimi")
+  stopifnot(identical(unname(ap_guess_columns(turkish)), names(turkish)[1:3]),
+    identical(ap_detect_units(turkish, "Talep", names(turkish)[3]), c(demand = "units", days = "days")),
+    identical(ap_header_key(c("\u0130\u015f g\u00fcn\u00fc", "Y\u0131l", "Caf\u00e9 (\u20ac)")), c("isgunu", "yil", "caf")))
+  cat("PASS unit suffixes stay distinct from explicit unit metadata; Turkish headers are recognised.\n")
 
   basic <- settings(c(30, 10, 20), k = 10)
   chase <- ap_check_plan(basic, ap_chase_plan(basic))
@@ -77,6 +83,12 @@ local({
   greedy_gap <- settings(c(1, 0), workforce = 2, opening = 2, ending = 2, costs = c(0, 0, 5, 1, 0, 0))
   close_to(ap_check_plan(greedy_gap, ap_transport_plan(greedy_gap, method = "least_cost"))$total_cost, 22)
   close_to(ap_check_plan(greedy_gap, ap_transport_plan(greedy_gap, method = "optimal"))$total_cost, 16)
+  # The solver leaves residue near 6e-13 on this course example. It is not subcontracted supply.
+  course <- settings(c(1200, 1800, 1000, 1400), days = c(20, 22, 18, 21), workforce = 120, opening = 300, ending = 400,
+                     k = 0.4, costs = c(800, 1200, 10, 187.5, 40, 260))
+  unused <- ap_transport_plan(course, overtime_limit = 1000, subcontract_limit = 1000, method = "optimal")
+  stopifnot(all(unused$subcontract == 0), all(unused$allocation == 0 | unused$allocation > 1e-6))
+  close_to(ap_check_plan(course, unused)$total_cost, 1100330)
   cat("PASS transportation starting plans, verified minimum and carrying cost reconciliation.\n")
 
   families <- data.frame(family = c("A", "B"), setup_cost = c(1, 4), annual_usage = c(100, 100))
@@ -160,6 +172,135 @@ local({
     }
     session$setInputs(run_plan = 3)
     close_to(current()$value$disaggregation$allocations[1, ], c(10, 20))
+    # Mixed plan from the selectize choices: periods 1 and 3 start new levels (3 workers, then none needed).
+    session$setInputs(method = "mixed", change_periods = c("1", "3"), run_plan = 4)
+    close_to(current()$value$plan$rows$workforce, c(3, 3, 0))
   })
   cat("PASS Shiny method preview, edited family inputs and stale result handling.\n")
+
+  # Screen numbers: whole numbers without padded zeros, 7 significant digits, solver residue shown as 0.
+  stopifnot(identical(ap_format_number(c(1, 2, 3)), c("1", "2", "3")),
+    identical(ap_format_number(c(30, 26.598639456, 0, 5.684342e-14, 1855, NA)), c("30", "26.59864", "0", "0", "1,855", "")),
+    identical(ap_format_number(c(-93.323825123, 36.6178591)), c("-93.32383", "36.61786")),
+    identical(ap_format_number(c(0.00012345, 1)), c("0.00012345", "1")), identical(ap_format_number(c(0.000012345, 1)), c("1.2345e-05", "1")))
+  table <- ap_results_datatable(data.frame(Rank = c(1, 2), Site = c("North", "South"), Score = c(578519.42, 582632.2)))
+  stopifnot(identical(table$x$data$Rank, c("1", "2")), identical(table$x$data$Score, c("578,519.4", "582,632.2")))
+  # A mixed plan without workforce-change periods explains why it is infeasible.
+  short <- settings(c(30, 10, 20), k = 1)
+  fails(ap_run_review(list(settings = short, method = "mixed", change_periods = integer(), allow_overtime = FALSE,
+    allow_idle = FALSE, allow_subcontract = FALSE, overtime_ratio = 0, overtime_limit = "0", subcontract_limit = "0",
+    idle_cost = 0)), "No period is selected under 'Periods when workforce can change'")
+  cat("PASS result tables show plain numbers and the mixed plan names its missing setting.\n")
+
+  # Course midterm study solutions, problems 13-15: K = 0.4, I0 = 300, I4 = 400, W0 = 120,
+  # hiring 800, firing 1200, holding 10 per unit per month, payroll 75 per worker-day (= 75 / K per unit).
+  course <- settings(c(1200, 1800, 1000, 1400), c(20, 22, 18, 21), workforce = 120, opening = 300,
+    ending = 400, k = 0.4, costs = c(800, 1200, 10, 75 / 0.4, 0, 0))
+  course_review <- function(method, change = NULL) ap_run_review(list(settings = course, method = method,
+    change_periods = change, allow_overtime = FALSE, allow_idle = FALSE, allow_subcontract = FALSE,
+    overtime_ratio = 0, overtime_limit = "0", subcontract_limit = "0", idle_cost = 0))
+  level_course <- course_review("level")
+  close_to(level_course$plan$rows$workforce, rep(5500 / (0.4 * 81), 4))
+  close_to(level_course$rounding$plan$rows$workforce, rep(170, 4))
+  close_to(level_course$rounding$plan$rows$production, c(1360, 1496, 1224, 1428))
+  close_to(level_course$rounding$plan$rows$inventory, c(460, 156, 380, 408))
+  close_to(level_course$rounding$plan$total_cost, 40000 + 14040 + 170 * 81 * 75)
+  # Problem 14: the netting rule rounds each month up after the stock left by earlier rounding.
+  chase_course <- course_review("chase")
+  close_to(chase_course$plan$rows$workforce, c(900 / 8, 1800 / 8.8, 1000 / 7.2, 1800 / 8.4))
+  rounded <- chase_course$rounding$plan$rows
+  close_to(rounded$workforce, c(113, 205, 138, 215))
+  close_to(rounded$hired, c(0, 92, 0, 77))
+  close_to(rounded$fired, c(7, 0, 67, 0))
+  close_to(rounded$production, c(904, 1804, 993.6, 1806))
+  close_to(rounded$inventory, c(4, 8, 1.6, 407.6))
+  close_to(chase_course$rounding$plan$total_cost, 169 * 800 + 74 * 1200 + (21.2 + 400) * 10 + 13769 * 75)
+  close_to(chase_course$rounding$plan$total_cost, 1260887)
+  stopifnot(grepl("stock left by rounding", chase_course$rounding$message, fixed = TRUE))
+  # Problem 15: changes in January and March. Each level covers cumulative net demand until the next change.
+  mixed_course <- course_review("mixed", c(1L, 3L))
+  close_to(mixed_course$plan$rows$workforce, c(rep(2700 / 16.8, 2), rep(2800 / 15.6, 2)))
+  close_to(mixed_course$rounding$plan$rows$workforce, c(161, 161, 180, 180))
+  close_to(mixed_course$rounding$plan$rows$production, c(1288, 1416.8, 1296, 1512))
+  close_to(mixed_course$rounding$plan$rows$inventory, c(388, 4.8, 300.8, 412.8))
+  close_to(mixed_course$rounding$plan$total_cost, 60 * 800 + (706.4 + 400) * 10 + 13782 * 75)
+  close_to(mixed_course$rounding$plan$total_cost, 1092714)
+  # Only March selected: January and February keep 120 workers, which cannot cover February.
+  fails(course_review("mixed", 3L), "cannot meet demand in P 2")
+  cat("PASS course problems 13-15: level, chase netting rule and mixed plan with whole workers.\n")
+
+  # The segment rule reproduces the separately written chase and level plans, closed periods included,
+  # and every whole-worker level is the smallest that avoids a shortage given the stock carried in.
+  set.seed(341)
+  checked <- 0L
+  for (case in 1:300) {
+    n <- sample(2:7, 1)
+    days <- sample(c(0, 0, 5:25), n, replace = TRUE)
+    if (all(days == 0)) days[sample(n, 1)] <- 20
+    demand <- round(runif(n, 0, 500), sample(0:2, 1))
+    opening <- round(runif(1, 0, 300))
+    k <- round(runif(1, 0.2, 3), 3)
+    random <- settings(demand, days, workforce = sample(0:60, 1), opening = opening,
+      ending = round(runif(1, 0, 200)), k = k)
+    chase_raw <- tryCatch(ap_chase_plan(random), error = identity)
+    if (!inherits(chase_raw, "error")) {
+      close_to(ap_segment_plan(random, ap_segment_starts(random, "chase"))$workforce, chase_raw$workforce, 1e-9)
+    }
+    level_raw <- tryCatch(ap_level_plan(random), error = identity)
+    if (!inherits(level_raw, "error")) {
+      close_to(ap_segment_plan(random, 1L)$workforce, level_raw$workforce, 1e-9)
+    }
+    starts <- sort(sample(n, sample(1:n, 1)))
+    whole <- tryCatch(ap_segment_plan(random, starts, whole = TRUE), error = identity)
+    if (inherits(whole, "error")) next
+    capacity <- k * days
+    stock <- random$starting_inventory + cumsum(whole$regular) - cumsum(demand)
+    stock[n] <- stock[n] - random$ending_inventory
+    fixed <- seq_len(starts[1] - 1L)
+    stopifnot(all(whole$workforce[fixed] == random$starting_workforce))
+    tolerance <- 1e-9 * max(1, sum(demand), opening)
+    if (any(stock[fixed] < -tolerance)) next  # the starting workforce alone may already run short
+    stopifnot(all(stock >= -tolerance))
+    ends <- c(starts[-1] - 1L, n)
+    for (segment in seq_along(starts)) {
+      span <- starts[segment]:ends[segment]
+      level <- whole$workforce[span[1]]
+      stopifnot(all(whole$workforce[span] == level), level == round(level), level >= 0)
+      if (level == 0 || all(capacity[span] == 0)) next
+      before <- if (span[1] == 1L) random$starting_inventory else random$starting_inventory +
+        sum(whole$regular[seq_len(span[1] - 1L)]) - sum(demand[seq_len(span[1] - 1L)])
+      one_less <- before + cumsum((level - 1) * capacity[span]) - cumsum(demand[span])
+      if (span[length(span)] == n) one_less[length(span)] <- one_less[length(span)] - random$ending_inventory
+      stopifnot(any(one_less < -tolerance))
+      checked <- checked + 1L
+    }
+  }
+  stopifnot(checked > 300L)
+  cat("PASS segment rule matches the chase and level plans; whole-worker levels are minimal and feasible.\n")
+
+  # A payroll entered per worker per day is divided by K; problem 13 then costs 1,086,790 as in the course.
+  path <- tempfile(fileext = ".csv")
+  on.exit(unlink(path), add = TRUE)
+  writeLines(c("Month,Demand,Working days", "Jan,1200,20", "Feb,1800,22", "Mar,1000,18", "Apr,1400,21"), path)
+  shiny::testServer(aggregate_planning_server, {
+    session$setInputs(source = "file", file = list(datapath = path, name = "course.csv"), separator = "auto",
+      decimal = "auto", period_column = "Month", demand_column = "Demand", days_column = "Working days",
+      demand_unit = "units", planning_unit = "units", days_unit = "days", currency = "USD",
+      starting_workforce = 120, starting_inventory = 300, ending_inventory = 400, ending_mode = "minimum",
+      productivity_mode = "manual", productivity = 0.4, hiring = 800, firing = 1200, holding = 10,
+      regular = 75, overtime = 0, subcontract = 0, regular_basis = "unit")
+    close_to(bundle()$costs[["regular"]], 75)
+    stopifnot(identical(output$regular_note, ""))
+    session$setInputs(regular_basis = "worker_day")
+    close_to(bundle()$costs[["regular"]], 187.5)
+    stopifnot(grepl("75 / K (0.4) = 187.5", output$regular_note, fixed = TRUE))
+    level <- ap_run_review(list(settings = bundle(), method = "level", allow_overtime = FALSE, allow_idle = FALSE,
+      allow_subcontract = FALSE, overtime_ratio = 0, overtime_limit = "0", subcontract_limit = "0", idle_cost = 0))
+    close_to(level$rounding$plan$total_cost, 1086790)
+    session$setInputs(productivity_mode = "historical", past_production = 400, past_workers = 50, past_days = 20)
+    close_to(bundle()$costs[["regular"]], 187.5)
+  })
+  html <- htmltools::renderTags(aggregate_planning_ui("aggregate"))$html
+  stopifnot(grepl("Per worker per day (payroll)", html, fixed = TRUE))
+  cat("PASS payroll per worker-day converts with K, and the course level plan costs 1,086,790.\n")
 })

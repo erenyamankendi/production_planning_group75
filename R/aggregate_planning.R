@@ -1,6 +1,6 @@
 ap_cost_labels <- c(hiring = "Hiring cost per worker", firing = "Firing cost per worker",
                     holding = "Holding cost per planning unit per period",
-                    regular = "Base production cost per planning unit",
+                    regular = "Regular time cost",
                     overtime = "Overtime premium per planning unit",
                     subcontract = "Subcontracting cost per planning unit")
 
@@ -17,7 +17,7 @@ aggregate_planning_ui <- function(id) {
         shiny::tags$details(shiny::tags$summary("CSV import settings"),
           shiny::selectInput(ns("separator"), "CSV separator",
             c("Detect automatically" = "auto", "Comma" = ",", "Semicolon" = ";", "Tab" = "tab")),
-          shiny::selectInput(ns("decimal"), "CSV decimal mark", c("Point (.)" = ".", "Comma (,)" = ","))),
+          shiny::selectInput(ns("decimal"), "CSV decimal mark", c("Detect automatically" = "auto", "Point (.)" = ".", "Comma (,)" = ","))),
         shiny::uiOutput(ns("columns_ui")),
         shiny::hr(),
         shiny::h4("Units"),
@@ -58,9 +58,14 @@ aggregate_planning_ui <- function(id) {
           shiny::textOutput(ns("productivity_summary"))),
         shiny::column(6,
           shiny::h4("Costs"),
-          shiny::p("Enter costs in the selected currency. Enter zero for costs that do not apply. The overtime premium is added to the base production cost."),
+          shiny::p("Enter costs in the selected currency. Enter zero for costs that do not apply. The overtime premium is added to the regular time cost of each unit."),
           lapply(names(ap_cost_labels), function(field) {
-            shiny::numericInput(ns(field), ap_cost_labels[[field]], NA_real_, min = 0)
+            input <- shiny::numericInput(ns(field), ap_cost_labels[[field]], NA_real_, min = 0)
+            if (field != "regular") return(input)
+            shiny::tagList(input,
+              shiny::radioButtons(ns("regular_basis"), "Regular time cost is entered",
+                c("Per planning unit" = "unit", "Per worker per day (payroll)" = "worker_day"), inline = TRUE),
+              shiny::textOutput(ns("regular_note")))
           }))),
       ap_method_review_ui(ns("methods"))))
   shiny::tagList(layout, ap_results_ui(shiny::NS(ns("methods"))))
@@ -229,7 +234,8 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
       }
       day_factor <- if (days_conversion()) number(input$days_factor, "the working time conversion", positive = TRUE) else 1
       demand_factor <- if (demand_conversion()) number(input$demand_factor, "the demand conversion", positive = TRUE) else 1
-      decimal <- if (is_excel()) "." else input$decimal
+      # The mark the file was read with (detected or chosen); Excel cells are already numbers.
+      decimal <- if (is_excel() || is.null(attr(data, "pp_decimal"))) "." else attr(data, "pp_decimal")
       result <- ap_prepare_periods(data, columns[1], columns[2], columns[3], decimal, days_factor = day_factor)
       labels <- renamed()
       if (!is.null(labels)) result$period <- labels
@@ -259,11 +265,24 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
       costs <- vapply(names(ap_cost_labels), function(field) {
         number(input[[field]], tolower(ap_cost_labels[[field]]))
       }, numeric(1), USE.NAMES = TRUE)
+      # A payroll per worker-day becomes a cost per unit of regular production: one worker makes K units a day.
+      if (identical(input$regular_basis, "worker_day")) costs[["regular"]] <- costs[["regular"]] / k()
       list(periods = data, unit = planning_unit(), currency = currency, costs = costs,
         starting_workforce = number(input$starting_workforce, "starting workforce", whole = TRUE),
         starting_inventory = number(input$starting_inventory, "starting inventory"),
         ending_inventory = number(input$ending_inventory, "ending inventory"), ending_mode = input$ending_mode,
         k = k(), forecast_revision = if (using_forecast()) transferred()$revision)
+    })
+    output$regular_note <- shiny::renderText({
+      if (!identical(input$regular_basis, "worker_day")) return("")
+      productivity <- tryCatch(k(), error = function(e) NULL)
+      payroll <- input$regular
+      if (is.null(productivity) || !is.numeric(payroll) || length(payroll) != 1L || !is.finite(payroll)) {
+        return("Enter the payroll and K: the cost per planning unit is the payroll divided by K.")
+      }
+      sprintf(paste("Regular time cost per planning unit = %s / K (%s) = %s. Plans pay it on regular production,",
+                    "which equals the workforce's capacity unless idle time is allowed in the LP."),
+              format(payroll, digits = 8), format(productivity, digits = 8), format(payroll / productivity, digits = 8))
     })
     output$status <- shiny::renderUI({
       state <- tryCatch(bundle(), error = identity)

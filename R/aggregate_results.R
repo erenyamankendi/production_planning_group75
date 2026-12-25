@@ -28,18 +28,37 @@ ap_chart_note <- function(difference) {
   "Net demand subtracts starting inventory and adds the ending inventory target to the last period."
 }
 
+# Screen text for one numeric column: up to 7 significant digits and no padded zeros, so a rank reads 1
+# (not 1.000000) and 30 workers read 30 (not 30.00000). Solver residue far below the column's scale
+# (for example 5.7e-14 next to stocks in the hundreds) is shown as 0.
+ap_format_number <- function(x) {
+  out <- rep("", length(x))
+  finite <- is.finite(x)
+  if (!any(finite)) return(out)
+  scale <- max(abs(x[finite]))
+  out[finite] <- vapply(x[finite], function(value) {
+    if (abs(value) <= 1e-9 * scale) return("0")
+    value <- signif(value, 7)
+    scientific <- abs(value) < 1e-4 || abs(value) >= 1e15
+    format(value, digits = 7, big.mark = if (scientific) "" else ",", scientific = scientific, trim = TRUE, drop0trailing = TRUE)
+  }, character(1))
+  out
+}
+
 ap_results_datatable <- function(data, cost = FALSE) {
   names(data) <- make.unique(names(data))
   paging <- nrow(data) > 12L
+  numbers <- which(vapply(data, is.numeric, logical(1)))
+  if (!cost) for (j in numbers) data[[j]] <- ap_format_number(data[[j]])
   table <- DT::datatable(data, rownames = FALSE, selection = "none", class = "compact stripe",
     options = list(dom = if (paging) "tip" else "t", paging = paging, pageLength = 12L,
-                   scrollX = TRUE, ordering = FALSE))
-  numbers <- which(vapply(data, is.numeric, logical(1)))
+                   scrollX = TRUE, ordering = FALSE,
+                   columnDefs = list(list(className = "dt-right", targets = unname(numbers) - 1L))))
   if (cost) {
     table <- DT::formatRound(table, numbers, digits = 2, dec.mark = ".")
     return(DT::formatStyle(table, "Cost item", target = "row", fontWeight = DT::styleEqual("Total cost", "bold")))
   }
-  DT::formatSignif(table, numbers, digits = 7, dec.mark = ".")
+  table
 }
 
 ap_results_plot <- function(plans, unit, difference = FALSE, expanded = FALSE) {
@@ -230,7 +249,7 @@ ap_results_server <- function(input, output, session, current) {
   output$plan_costs <- DT::renderDT({
     info <- comparison()
     labels <- c(hiring = "Hiring", firing = "Firing", holding = "Inventory holding",
-      regular = "Base production", overtime = "Overtime premium", idle = "Idle capacity",
+      regular = "Regular time (units produced)", overtime = "Overtime premium", idle = "Idle capacity",
       subcontract = "Subcontracting")
     data <- data.frame("Cost item" = c(unname(labels), "Total cost"), check.names = FALSE)
     for (name in names(info$plans)) {

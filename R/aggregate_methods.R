@@ -47,6 +47,78 @@ ap_level_plan <- function(settings) {
   ap_regular_plan(rep(workforce, last), capacity)
 }
 
+# Rounds a workforce level up to whole workers. Relative floating-point residue just above a whole
+# number (for example 113.00000000000003) is not an extra worker; a small positive level such as
+# 1e-9 still needs one worker.
+ap_whole_workers <- function(x) ceiling(x - 1e-12 * abs(x))
+
+# Heuristic segment plan used by the chase, level and mixed plans. A segment starts in each period
+# where the workforce may change and lasts until the next one. Its workforce is the smallest
+# constant level that covers the cumulative net demand inside the segment after the stock carried
+# into it, which is the level-plan ratio applied to each segment. Periods before the first segment
+# keep the starting workforce. With whole = TRUE each level is rounded up before the next segment
+# is planned, so stock left by rounding lowers the next requirement (the netting rule
+# W = ceiling((net demand - carried stock) / (K x working days))).
+ap_segment_plan <- function(settings, starts, whole = FALSE) {
+  periods <- settings$periods
+  n <- nrow(periods)
+  capacity <- settings$k * periods$days
+  requirement <- periods$demand
+  requirement[n] <- requirement[n] + settings$ending_inventory
+  starts <- sort(unique(as.integer(starts)))
+  if (anyNA(starts) || any(starts < 1L | starts > n)) pp_stop("Workforce changes must refer to valid period numbers.")
+  workforce <- numeric(n)
+  current <- settings$starting_workforce
+  stock <- settings$starting_inventory
+  first <- if (length(starts)) starts[1L] else n + 1L
+  for (period in seq_len(first - 1L)) {
+    workforce[period] <- current
+    stock <- stock + current * capacity[period] - periods$demand[period]
+  }
+  ends <- c(starts[-1L] - 1L, n)
+  for (segment in seq_along(starts)) {
+    span <- seq.int(starts[segment], ends[segment])
+    needed <- cumsum(requirement[span])
+    need <- needed - stock
+    room <- cumsum(capacity[span])
+    working <- room > 0
+    uncovered <- !working & need > 1e-9 * pmax(1, needed, abs(stock))
+    if (any(uncovered)) {
+      label <- periods$period[span[which(uncovered)[1L]]]
+      pp_stop(if (span[1L] == 1L) "Opening inventory cannot cover demand before the first working period." else
+        sprintf("The stock carried into %s cannot cover demand before the next working period.", label))
+    }
+    if (any(working)) {
+      current <- max(0, need[working] / room[working])
+      if (whole) current <- ap_whole_workers(current)
+    }
+    workforce[span] <- current
+    stock <- stock + current * sum(capacity[span]) - sum(periods$demand[span])
+  }
+  ap_regular_plan(workforce, capacity)
+}
+
+# Mixed plan: the workforce changes only in the selected periods (see ap_segment_plan).
+ap_mixed_plan <- function(settings, change_periods = integer(), whole = FALSE) {
+  if (is.null(change_periods)) change_periods <- integer()
+  if (!is.numeric(change_periods) || !is.null(dim(change_periods)) ||
+      any(!is.finite(change_periods) | change_periods != floor(change_periods))) {
+    pp_stop("Workforce changes must refer to valid period numbers.")
+  }
+  ap_segment_plan(settings, change_periods, whole = whole)
+}
+
+# Periods that start a segment in each heuristic plan. A chase plan may change the workforce in
+# every working period; closed periods join the preceding segment. A level plan sets one workforce
+# in the first period.
+ap_segment_starts <- function(settings, method, change_periods = integer()) {
+  switch(method,
+    chase = which(settings$k * settings$periods$days > 0),
+    level = 1L,
+    mixed = if (is.null(change_periods)) integer() else change_periods,
+    pp_stop("Segment plans apply to the chase, level and mixed methods."))
+}
+
 ap_check_plan <- function(settings, raw, idle_cost = 0) {
   periods <- settings$periods
   fields <- c("workforce", "regular", "overtime", "subcontract", "idle")
@@ -72,6 +144,8 @@ ap_check_plan <- function(settings, raw, idle_cost = 0) {
     period <- periods$period[which(inventory < -stock_tolerance)[1L]]
     pp_stop(sprintf("This plan cannot meet demand in %s with the selected constraints.", period))
   }
+  # Rounding residue (a thousandth of the feasibility tolerance or less, either sign) is no stock.
+  inventory[abs(inventory) <= stock_tolerance * 1e-3] <- 0
   inventory <- pmax(0, inventory)
   target_gap <- inventory[last] - settings$ending_inventory
   target_tolerance <- max(stock_tolerance[last], 1e-7 * settings$ending_inventory)

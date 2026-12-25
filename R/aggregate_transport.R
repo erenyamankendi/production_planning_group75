@@ -94,7 +94,10 @@ ap_transport_plan <- function(settings, overtime_limit = 0, subcontract_limit = 
     if (any(!is.finite(fit$solution) | fit$solution < -sqrt(.Machine$double.eps))) {
       pp_stop("The transportation solver returned invalid allocation quantities.")
     }
-    allocation[cells] <- pmax(fit$solution, 0)
+    # Solver residue such as 6e-13 is not a shipment: it would show a source that the plan does not use.
+    quantities <- pmax(fit$solution, 0)
+    quantities[quantities <= 1e-9 * max(supply, required)] <- 0
+    allocation[cells] <- quantities
     objective <- fit$objval
   } else if (method != "optimal") {
     # Column-major order visits demand periods first, then available sources in order.
@@ -139,6 +142,7 @@ ap_transport_plan <- function(settings, overtime_limit = 0, subcontract_limit = 
   }
 
   unused <- c(0, pmax(supply[-1L] - used[-1L], 0))
+  unused[unused <= 1e-9 * max(supply, required)] <- 0
   allocation <- cbind(allocation, unused)
   colnames(allocation) <- destination_labels
   unit_cost <- cbind(unit_cost, c(NA_real_, rep(0, length(supply) - 1L)))

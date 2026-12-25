@@ -40,6 +40,18 @@ local({
               location$load_distance()$scores$score[1] == 7,
               location$single()$rectilinear$cost == 7)
 
+    stopifnot(identical(location$break_even()$ranges$site, c("North", "South")),
+              grepl("lowest total cost is 150", paste(output$`facility_location-cheapest`$html, collapse = "")))
+    ranges_table <- paste(unlist(output$`facility_location-ranges`), collapse = " ")
+    stopifnot(grepl("\"0 to 50\"", ranges_table, fixed = TRUE), grepl("\"50 and above\"", ranges_table, fixed = TRUE))
+    # A fractional crossover keeps the first range starting at a plain 0.
+    session$setInputs(`facility_location-costs` = "Site,Fixed,Variable\nNorth,0,3\nSouth,100,1.5")
+    ranges_table <- paste(unlist(output$`facility_location-ranges`), collapse = " ")
+    stopifnot(grepl("\"0 to 66.66667\"", ranges_table, fixed = TRUE), grepl("\"66.66667 and above\"", ranges_table, fixed = TRUE),
+              !grepl("0.0000", ranges_table, fixed = TRUE))
+    session$setInputs(`facility_location-costs` = "Site,Fixed,Variable\nNorth,0,3\nSouth,100,1")
+    session$setInputs(`facility_location-price` = 4)
+    stopifnot(grepl("Profit at a price of 4: 4 x 50 - 150 = 50.", paste(output$`facility_location-cheapest`$html, collapse = ""), fixed = TRUE))
     session$setInputs(`facility_layout-unit_cost` = 3, `facility_location-volume` = 51,
                       `facility_location-metric` = "euclidean")
     stopifnot(layout$from_to()$total_cost == 132, identical(location$break_even()$cheapest, "South"),
@@ -60,6 +72,7 @@ local({
               !inherits(location$rating(), "error"))
     session$setInputs(`facility_location-points` = "Name\tX\tY\tLoad\nDepot\t0\t0\t1\nStore\t3\t4\t3")
     fit <- location$single()
+    stopifnot(grepl("The optimum is at x = 3 and y = 4", paste(output$`facility_location-median`$html, collapse = ""), fixed = TRUE))
     stopifnot(location$load_distance()$scores$site[1] == "B",
               fit$rectilinear$x == 3, fit$rectilinear$y == 4, fit$euclidean$converged,
               abs(fit$euclidean$cost - 5) < 1e-6)

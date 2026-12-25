@@ -19,11 +19,11 @@ ui <- navbarPage("Production Planning & Control", id = "main_tab",
   tabPanel("Learning Curve", learning_ui("learning")),
   tabPanel("Facility Layout", facility_layout_ui("facility_layout"), value = "facility_layout"),
   tabPanel("Facility Location", facility_location_ui("facility_location"), value = "facility_location"),
+  tabPanel("Inventory Planning", inventory_ui("inventory"), value = "inventory"),
   header = tagList(pp_presentation_styles(), tags$head(
     tags$link(rel = "stylesheet", href = "facility-tables.css"),
     tags$script(src = "facility-tables.js", defer = "defer"))),
-  footer = tags$div(style = "padding: 12px 16px; color: #555;",
-    "EMU 341 - Group 75 | Forecast errors = actual - forecast. Historical fitting/selection accuracy is labelled separately from independent test accuracy.")
+  footer = tags$div(style = "padding: 12px 16px; color: #555;", "EMU 341 - Group 75 | Production Planning & Control")
 )
 
 server <- function(input, output, session) {
@@ -40,6 +40,7 @@ server <- function(input, output, session) {
   learning_server("learning")
   facility_layout_server("facility_layout")
   facility_location_server("facility_location")
+  inventory_server("inventory")
 }
 
 shinyApp(ui, server)

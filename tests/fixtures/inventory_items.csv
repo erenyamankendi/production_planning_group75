@@ -1,0 +1,5 @@
+"Item_code","Demand","Unit_cost","Ordering_cost","Holding_cost","Production_rate","Lead_time"
+"007",2,4,10,,,5
+"X",8,10,10,2,2000,63.2
+"Y",3,5,,1,,5
+"Z",5,1,10,0.2,,5
