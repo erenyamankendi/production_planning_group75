@@ -16,15 +16,27 @@ share a common menu.
 
 ## Run locally
 
-From the parent `production_planning` workspace in RStudio:
+Clone the repository and open its folder:
 
-```r
-source("setup.R")    # Install missing application packages into the local library.
-source("run_app.R")  # Start the app at http://127.0.0.1:3838.
+```
+git clone https://github.com/erenyamankendi/production_planning_group75.git
+cd production_planning_group75
 ```
 
-Alternatively, open this directory in RStudio and use **Run App** on `app.R`.
-The launcher also accepts a `PLANNING_PORT` environment variable.
+Install the packages once from the R console:
+
+```r
+install.packages(c("shiny", "DT", "readxl", "ggplot2", "forecast", "lpSolve",
+                   "writexl", "quadprog"), repos = "https://cloud.r-project.org")
+```
+
+Then start the app from the repository folder:
+
+```r
+shiny::runApp()
+```
+
+In RStudio you can also open `app.R` and click **Run App**.
 
 ## Data and calculations
 
@@ -152,13 +164,12 @@ Run `Rscript --vanilla tests/run_inventory.R` for the numerical references
 simulation) and `Rscript --vanilla tests/run_inventory_integration.R` for the
 Shiny module, uploads and downloads.
 
+Run `Rscript --vanilla tests/run_inventory_course.R` to compare the inventory
+calculations with six worked examples from the course slides.
+
 ## Verification and structure
 
-```r
-source("production_planning_group75/test_models.R") # From the parent workspace.
-```
-
-Or run `Rscript --vanilla tests/run_tests.R` from this application directory.
+Run `Rscript --vanilla tests/run_tests.R` from the repository folder.
 The suite checks numerical reference cases, initialization, period validation,
 CSV/XLSX input and module result invalidation.
 
