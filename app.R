@@ -9,7 +9,7 @@ local({
 required <- c("shiny", "DT", "readxl", "ggplot2", "forecast", "lpSolve")
 missing <- required[!vapply(required, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) stop(paste("Required R packages are missing:", paste(missing, collapse = ", "),
-                                ". Run setup.R from the workspace, then restart the app."), call. = FALSE)
+                                ". Install them with install.packages(), then restart the app."), call. = FALSE)
 library(shiny)
 
 ui <- navbarPage("Production Planning & Control", id = "main_tab",
