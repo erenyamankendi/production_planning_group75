@@ -318,12 +318,23 @@ local({
   fails(ap_best_changes(settings(rep(10, 30), k = 1), 6), "too many combinations")
   table <- ap_compare_plans(list(settings = hybrid, overtime_ratio_box = 1, overtime_box = "1000", subcontract_box = "0"))
   value <- function(plan, column) table[[column]][table$Plan == plan]
-  stopifnot(table$Plan[1L] == "Mixed, best periods", !is.unsorted(table$Whole))
+  heuristics <- table$Plan[!table$Plan %in% c("Linear programming", "Transportation, minimum cost")]
+  stopifnot(heuristics[1L] == "Mixed, best periods", !is.unsorted(table$Whole))
   close_to(round(value("Mixed, critical months", "Whole")), 471690)
   # Fair comparison: with a payroll, the transportation plan also pays its idle workers.
   plain <- ap_run_review(list(settings = hybrid, method = "transport_optimal", change_periods = NULL, allow_overtime = TRUE,
     allow_idle = FALSE, allow_subcontract = TRUE, overtime_ratio = 1, overtime_limit = "1000", subcontract_limit = "0", idle_cost = 0))$plan
   close_to(value("Transportation, minimum cost", "Whole"), plain$total_cost + sum(plain$rows$idle) * 75 / k)
+  # Linear programming gets the same overtime, subcontracting and idle time, so it never costs more than transportation.
+  stopifnot(value("Linear programming", "Original") <= value("Transportation, minimum cost", "Original") + 1e-6)
+  open <- settings(c(1280, 640, 900, 1200, 2000, 1400), c(20, 24, 18, 26, 22, 15), workforce = 300, opening = 500, ending = 600,
+    k = 0.14653, costs = c(500, 1000, 80, 120, 60, 200))
+  open$regular_basis <- "unit"
+  shared <- ap_compare_plans(list(settings = open, overtime_ratio_box = 1, overtime_box = "300", subcontract_box = "500"))
+  # Reference costs from an independent solver (SciPy linprog).
+  stopifnot(shared$Plan[1L] == "Linear programming",
+    abs(shared$Original[shared$Plan == "Linear programming"] - 1145781.64) < 0.01,
+    abs(shared$Original[shared$Plan == "Transportation, minimum cost"] - 1240336.46) < 0.01)
   cat("PASS critical months, best periods and the plan comparison match the course example.\n")
 
   # A forecast with several periods becomes the planning table.

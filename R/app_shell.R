@@ -35,7 +35,7 @@ pp_extras <- list(
     check = "Send a forecast. The demand in Aggregate Planning must equal the forecast on this page."),
   list(section = "aggregate", title = "Compare plans",
     text = "Shows the cost of every planning method in one table.",
-    check = "Run each method in step 3. Its total cost must match the table."),
+    check = "Run each method in step 3 with the settings in the table. The total costs must match, but with a payroll the table also adds the idle workers to transportation."),
   list(section = "aggregate", title = "Critical months and best periods",
     text = "Helps to choose when the workforce changes in a mixed plan.",
     check = "Divide cumulative net demand by cumulative working days \u00d7 K. The largest ratio gives the critical month."),

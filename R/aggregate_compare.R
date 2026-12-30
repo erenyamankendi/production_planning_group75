@@ -76,7 +76,10 @@ ap_compare_plans <- function(request) {
     run("level", "Level", "One workforce level"),
     run("mixed", "Mixed, critical months", paste("Changes in", names_of(critical)), critical),
     if (!is.null(best) && !identical(as.integer(best), as.integer(critical))) run("mixed", "Mixed, best periods", paste("Changes in", names_of(best)), best),
-    run("lp", "Linear programming", "Regular time only"),
+    # The same resources as the transportation plan, so the two costs can be compared.
+    run("lp", "Linear programming", "Workforce can change. Idle time is allowed. Uses the overtime and subcontracting limits of step 3.",
+      extra = c(limits, list(allow_overtime = TRUE, allow_subcontract = TRUE, allow_idle = TRUE,
+        idle_cost = if (payroll) settings$costs[["regular"]] else 0))),
     run("transport_optimal", "Transportation, minimum cost", "Workforce stays at the starting level. Uses the overtime and subcontracting limits of step 3.",
       extra = c(limits, list(allow_overtime = TRUE, allow_subcontract = TRUE))))
   # Rank by the plan that can be used in practice: whole workers.
@@ -88,7 +91,7 @@ ap_compare_ui <- function(id) {
   shiny::div(class = "pp-panel",
     shiny::div(class = "pp-lead", "Which plan is the cheapest for these data? All plans use the demand and costs of steps 1 and 2.",
       pp_help("The ranking uses whole workers. All plans go through the same cost calculation.",
-        "If the regular time cost is a payroll, the pay of idle workers is added to the transportation plan.")),
+        "If the regular time cost is a payroll, linear programming and transportation also pay the idle workers. Otherwise their idle time costs nothing.")),
     shiny::actionButton(ns("run"), "Compare plans", class = "btn-primary"),
     shiny::uiOutput(ns("answer")), DT::DTOutput(ns("table")), shiny::uiOutput(ns("notes")))
 }
