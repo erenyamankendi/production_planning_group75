@@ -182,6 +182,9 @@ Run `Rscript --vanilla tests/run_aggregate_methods.R` for the Assignment 3
 references, including the course's chase, level and mixed plans with whole
 workers.
 
+Run `Rscript --vanilla tests/run_facility_course.R` for six original Assignment 4
+examples with hand-calculated expected results.
+
 Run `Rscript --vanilla tests/run_facilities.R` for the Assignment 4 numerical
 references and `Rscript --vanilla tests/run_facility_integration.R` for Shiny
 input changes and validation.
