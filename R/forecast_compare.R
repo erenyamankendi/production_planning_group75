@@ -36,7 +36,7 @@ pp_compare_methods <- function(y, holdout = 4L, period = 1L, start_phase = 1L, t
   ok <- vapply(runs, function(run) is.null(run$error), logical(1))
   if (!any(ok)) pp_stop("No method could forecast the hidden periods. Use a longer series or hide fewer periods.")
   pick <- function(field) vapply(runs[ok], function(run) run$scores[[field]], numeric(1))
-  label <- function(id) ifelse(id == "auto_arima", "Box-Jenkins (automatic, no season)", catalog$label[match(id, catalog$id)])
+  label <- function(id) ifelse(id == "auto_arima", "Auto ARIMA (no season)", catalog$label[match(id, catalog$id)])
   table <- data.frame(id = ids[ok], Method = label(ids[ok]), Settings = vapply(runs[ok], function(run) run$settings, character(1)),
     MAD = pick("mad"), MSE = pick("mse"), MAPE = pick("mape"), stringsAsFactors = FALSE, row.names = NULL)
   table <- table[order(table$MAD), , drop = FALSE]
@@ -65,7 +65,7 @@ pp_compare_settings <- function(id, result, period, start_phase, type) {
       if (id == "winters") c(season, list(season_type = type))),
     seasonal_factors = season,
     decomposition = c(season, list(season_type = type)),
-    auto_arima = list(model_mode = "manual", family = "arima", p = as.integer(p$p), d = as.integer(p$d), q = as.integer(p$q),
+    auto_arima = list(p = as.integer(p$p), d = as.integer(p$d), q = as.integer(p$q),
       include_constant = any(c("intercept", "drift") %in% names(stats::coef(result$details$model)))))
 }
 
@@ -143,7 +143,7 @@ forecast_compare_server <- function(id, data_bundle, open_method = NULL, reset =
     })
     shiny::observeEvent(input$open, {
       id <- ready()$table$id[1]
-      open_method(if (id == "auto_arima") "box_jenkins" else id, pp_compare_open(id, ready()$inputs[[id]]))
+      open_method(if (id == "auto_arima") "arima" else id, pp_compare_open(id, ready()$inputs[[id]]))
     })
     output$table <- DT::renderDT({
       table <- ready()$table[c("Method", "Settings", "MAD", "MSE", "MAPE")]

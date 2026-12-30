@@ -2588,16 +2588,16 @@
       "checksum": "da6945e1ff0dec93343a849b95ffca5e"
     },
     "R/forecast_compare.R": {
-      "checksum": "55e89e4bceb84f17887f6f951f08acfb"
+      "checksum": "88e44b8adbb73c99736aedd93f177d06"
     },
     "R/forecast_core.R": {
-      "checksum": "4287d13da4eb865dba49d5f1e87b6778"
+      "checksum": "19eb35df7000434450b0aec08932840c"
     },
     "R/forecast_helpers.R": {
       "checksum": "fef25c992a20690059f19bf5223b8df2"
     },
     "R/forecasting.R": {
-      "checksum": "d8abf9349dc030a128577e99e387bcc0"
+      "checksum": "f624792374e9af2ccc932099a004e4a0"
     },
     "R/holt.R": {
       "checksum": "9a076ce0570e97c6aa805a00bc07d48d"
@@ -2618,7 +2618,7 @@
       "checksum": "8977b9cba1c1f051530374c89e777566"
     },
     "R/presentation_hints.R": {
-      "checksum": "b9c174dfc84d6c55fbadf96817b55562"
+      "checksum": "974f6fc178afdab9ea9e3b2db8d549d9"
     },
     "R/seasonal_decomposition.R": {
       "checksum": "1f637d09a15834c0d0227cd23e5f9f67"
@@ -2633,7 +2633,7 @@
       "checksum": "b3dc7ef3847deb172ec15eaabccb1043"
     },
     "README.md": {
-      "checksum": "8c0f6b7551820b7ff32738e451d8b18e"
+      "checksum": "747716fffd873b35238a88f638998a49"
     },
     "app.R": {
       "checksum": "33da6cdbdc9b59a5ef69cf4bf8fa79a3"

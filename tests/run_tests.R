@@ -156,7 +156,7 @@ local({
     fit <- pp_moving_average(c(200, 250, 175, 186, 225, 285, 305, 190), 3)
     row <- pp_interval(fit, pp_ahead(fit, 1))
     close_to(c(fit$metrics$mad, row$Lower_95, row$Upper_95), c(57.6, 260 - 141.12, 260 + 141.12))
-    model <- pp_box_jenkins(seasonal, "ar", p = 1)
+    model <- pp_box_jenkins(seasonal, "arima", p = 1, d = 0, q = 0)
     own <- pp_ahead(model, 2)
     stopifnot(identical(pp_interval(model, own), own))
   })
@@ -199,20 +199,22 @@ local({
   })
   set.seed(341)
   stationary <- as.numeric(stats::arima.sim(list(ar=0.55,ma=0.2),n=100)) + 30
-  check("Box-Jenkins families enforce their advertised orders", {
-    for (family in c("ar","ma","arma","arima")) {
-      result <- pp_box_jenkins(stationary, family, p=1,d=1,q=1)
+  check("ARIMA covers AR, MA and ARMA through its orders and names the special case", {
+    stopifnot(identical(pp_catalog()$id[pp_catalog()$group=="Box-Jenkins"],c("arima","auto_arima")))
+    cases <- list(list(c(1,0,0),"ARIMA(1,0,0), the same as AR(1)"),list(c(0,0,1),"ARIMA(0,0,1), the same as MA(1)"),
+                  list(c(1,0,1),"ARIMA(1,0,1), the same as ARMA(1,1)"),list(c(1,1,1),"ARIMA(1,1,1)"),list(c(0,0,0),"ARIMA(0,0,0)"))
+    for (case in cases) {
+      set <- case[[1]]
+      result <- pp_box_jenkins(stationary, "arima", p=set[1],d=set[2],q=set[3])
       orders <- forecast::arimaorder(result$details$model)
       stopifnot(is.finite(result$forecast), length(result$fitted)==length(stationary),nrow(result$details$estimates)>0)
-      if (family=="ar") stopifnot(orders['p']==1,orders['q']==0,orders['d']==0)
-      if (family=="ma") stopifnot(orders['p']==0,orders['q']==1,orders['d']==0)
-      if (family=="arma") stopifnot(orders['p']==1,orders['q']==1,orders['d']==0)
-      if (family=="arima") stopifnot(orders['d']==1,length(result$details$transformed)==99)
+      stopifnot(all(orders[c("p","d","q")]==set),length(result$details$transformed)==100-set[2],
+                identical(result$details$model_name,case[[2]]))
       stopifnot(all(result$details$intervals$Lower <= result$forecast),all(result$details$intervals$Upper >= result$forecast))
     }
     random_walk <- pp_box_jenkins(y,"arima",p=0,d=1,q=0,include_constant=FALSE)
     close_to(random_walk$forecast, tail(y,1))
-    fails(pp_box_jenkins(rep(5,20),"ar"),"constant")
+    fails(pp_box_jenkins(rep(5,20),"arima"),"constant")
   })
   check("Automatic ARIMA reports its bounded AICc search and usable diagnostics", {
     result <- pp_box_jenkins(stationary,"auto_arima",max_p=2,max_q=2,search_mode="thorough")
@@ -488,7 +490,7 @@ local({
     # Box-Jenkins against stats::arima and predict(). forecast::Arima reports the residual variance with a
     # degrees-of-freedom correction, SSR / (n - d - number of coefficients), and its intervals use it.
     z <- stats::qnorm(0.975)
-    cases <- list(list(as.numeric(datasets::LakeHuron), "ar", c(1, 0, 0), TRUE),
+    cases <- list(list(as.numeric(datasets::LakeHuron), "arima", c(1, 0, 0), TRUE),
                   list(as.numeric(datasets::WWWusage), "arima", c(1, 1, 1), FALSE),
                   list(as.numeric(datasets::austres), "arima", c(0, 1, 1), TRUE))
     for (case in cases) {
@@ -699,7 +701,7 @@ local({
     fitted <- pp_box_jenkins(demand, "arima", 1, 1, 1)
     close_to(one_step(fitted$details$model, demand), fitted$forecast, 1e-8)
     lake <- as.numeric(datasets::LakeHuron)
-    arma <- pp_box_jenkins(lake, "arma", 2, 0, 1)
+    arma <- pp_box_jenkins(lake, "arima", 2, 0, 1)
     close_to(one_step(arma$details$model, lake), arma$forecast, 1e-8)
     close_to(arma$details$course$table$Value[1], stats::coef(arma$details$model)[["intercept"]] *
       (1 - sum(stats::coef(arma$details$model)[c("ar1", "ar2")])))

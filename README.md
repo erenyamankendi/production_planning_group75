@@ -141,11 +141,13 @@ seasonally adjusted series; its historical fit uses the fitted sample. The
 missing averages at both ends take the nearest one (odd season length) or the
 mean of the two nearest (even), as in the book and this year's slides.
 
-The Box-Jenkins screen starts with the ACF and PACF of the series, with limits
-of +/- 2 / sqrt(n). The user then chooses AR, MA, ARMA or ARIMA, or lets the app
-search, and checks the errors and the residual ACF and PACF.
+Box-Jenkins has two modules. **ARIMA** starts with the ACF and PACF of the
+series, with limits of +/- 2 / sqrt(n), and the user enters p, d and q. AR, MA
+and ARMA are its special cases: AR(p) is ARIMA(p,0,0), MA(q) is ARIMA(0,0,q) and
+ARMA(p,q) is ARIMA(p,0,q). The result names the special case. In both modules the
+user checks the errors and the residual ACF and PACF.
 
-Automatic ARIMA selects by AICc within the displayed bounds. Thorough search
+**Auto ARIMA** selects by AICc within the displayed bounds. Thorough search
 disables stepwise selection; both search modes disable likelihood approximation.
 Seasonal ARIMA search requires an explicit season length and its checkbox.
 Model assumptions, optimizer failures and remaining residual correlation should

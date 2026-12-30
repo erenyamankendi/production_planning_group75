@@ -501,10 +501,10 @@ pp_box_jenkins <- function(y, family = "arima", p = 1L, d = 1L, q = 1L,
                            allowmean = isTRUE(include_constant), allowdrift = isTRUE(include_constant),
                            stepwise = search_mode == "fast", approximation = FALSE)
     } else {
-      if (!family %in% c("ar", "ma", "arma", "arima")) pp_stop("Unknown Box-Jenkins family.")
-      p <- if (family == "ma") 0L else pp_integer(p, "p", if (family %in% c("ar", "arma")) 1L else 0L, 20L)
-      q <- if (family == "ar") 0L else pp_integer(q, "q", if (family %in% c("ma", "arma")) 1L else 0L, 20L)
-      d <- if (family == "arima") pp_integer(d, "d", 0L, 2L) else 0L
+      if (family != "arima") pp_stop("Unknown Box-Jenkins family.")
+      p <- pp_integer(p, "p", 0L, 20L)
+      d <- pp_integer(d, "d", 0L, 2L)
+      q <- pp_integer(q, "q", 0L, 20L)
       estimated <- p + q + as.integer(isTRUE(include_constant) && d <= 1L) + 1L
       if (length(y) - d <= estimated + 1L) pp_stop("There are too few observations for these orders. Reduce p/q/d or provide more data.")
       forecast::Arima(x, order = c(p, d, q), seasonal = c(0L, 0L, 0L),
@@ -512,7 +512,7 @@ pp_box_jenkins <- function(y, family = "arima", p = 1L, d = 1L, q = 1L,
                       include.drift = isTRUE(include_constant) && d == 1L, method = "ML")
     }
   }, warning = function(w) { captured <<- c(captured, conditionMessage(w)); invokeRestart("muffleWarning") })
-  if (!is.null(model$code) && model$code != 0L) pp_stop("ARIMA estimation did not converge. Reduce the model orders or try a different family.")
+  if (!is.null(model$code) && model$code != 0L) pp_stop("ARIMA estimation did not converge. Reduce the model orders or try different ones.")
   if (any(!is.finite(stats::coef(model))) || !is.finite(model$sigma2)) pp_stop("ARIMA estimation did not return finite parameters.")
   predictions <- forecast::forecast(model, h = 1L, level = c(80, 95))
   fitted <- as.numeric(stats::fitted(model))
@@ -542,14 +542,13 @@ pp_box_jenkins <- function(y, family = "arima", p = 1L, d = 1L, q = 1L,
   if (family == "auto_arima") parameters <- c(parameters, list(Selection = "AICc",
      Search = search_mode, Maximum_p = max_p, Maximum_q = max_q, Maximum_total_order = 5L,
      Seasonal_search = seasonal_search))
-  label <- switch(family, ar = "AR", ma = "MA (Box-Jenkins)", arma = "ARMA",
-                  arima = "ARIMA", auto_arima = "Automatic ARIMA Selection")
+  label <- if (family == "auto_arima") "Auto ARIMA" else "ARIMA"
   notes <- c(captured, "Historical fitted accuracy uses parameters estimated on the sample. Prediction intervals are model-based and do not guarantee coverage.")
   if (family == "auto_arima") notes <- c(notes, "Automatic selection minimizes AICc within the displayed search limits; it does not guarantee the lowest future forecast error.")
   if (is.finite(ljung) && ljung < 0.05) notes <- c(notes, "Residual autocorrelation remains significant in the Ljung-Box check; review the model specification.")
   pp_result(label, y, fitted, as.numeric(predictions$mean[1]), parameters,
             accuracy_label = "In-sample model fit (not independent test accuracy)",
-            details = list(model = model, transformed = transformed,
+            details = list(model = model, model_name = pp_arima_name(order), transformed = transformed,
                 estimates = data.frame(Parameter = names(coefficients), Estimate = unname(coefficients),
                                         Standard_error = unname(standard_errors)),
                 intervals = data.frame(Level = c("80%", "95%"),
@@ -557,6 +556,18 @@ pp_box_jenkins <- function(y, family = "arima", p = 1L, d = 1L, q = 1L,
                 residuals = residuals, ljung_box_p = ljung, ljung_box_lag = lag,
                 course = pp_course_notation(model)), warnings = notes,
             ahead = list(type = "model", model = model))
+}
+
+# AR, MA and ARMA are ARIMA models with some orders equal to 0, so the name states the special case.
+pp_arima_name <- function(order) {
+  value <- function(name) if (name %in% names(order)) as.integer(order[[name]]) else 0L
+  p <- value("p"); d <- value("d"); q <- value("q")
+  name <- sprintf("ARIMA(%d,%d,%d)", p, d, q)
+  if (value("P") + value("D") + value("Q") > 0L) {
+    return(sprintf("%s(%d,%d,%d)[%d]", name, value("P"), value("D"), value("Q"), value("Frequency")))
+  }
+  if (d > 0L || p + q == 0L) return(name)
+  paste0(name, ", the same as ", if (q == 0L) sprintf("AR(%d)", p) else if (p == 0L) sprintf("MA(%d)", q) else sprintf("ARMA(%d,%d)", p, q))
 }
 
 # The fitted model in the course (Nahmias) notation. With W(t) the series after differencing,
@@ -647,13 +658,12 @@ pp_course_notation <- function(model) {
 
 pp_catalog <- function() {
   data.frame(id = c("moving_average", "weighted_average", "ses", "seasonal_factors", "holt",
-                    "decomposition", "winters", "ar", "ma", "arma", "arima", "auto_arima"),
+                    "decomposition", "winters", "arima", "auto_arima"),
              label = c("Moving Average", "Weighted Moving Average", "Simple Exponential Smoothing",
                         "Seasonal Factors - Quick and Dirty", "Holt's Method",
-                        "Seasonal Decomposition with Moving Averages", "Winters' Method", "AR",
-                        "MA (Box-Jenkins)", "ARMA", "ARIMA", "Automatic ARIMA Selection"),
+                        "Seasonal Decomposition with Moving Averages", "Winters' Method", "ARIMA", "Auto ARIMA"),
              group = c(rep("Stationary Series", 4), "Trend Series", rep("Seasonal Series", 2),
-                       rep("Box-Jenkins", 5)), stringsAsFactors = FALSE)
+                       rep("Box-Jenkins", 2)), stringsAsFactors = FALSE)
 }
 
 # Methods for stationary series lag behind a trend. The note appears when the slope of a fitted line is
@@ -694,7 +704,7 @@ pp_fit_method <- function(method, y, value) {
       value("period", 1L), value("type", "multiplicative"), value("start_phase", 1L)),
     seasonal_factors = pp_seasonal_factors(y, value("period", 4L), value("start_phase", 1L)),
     decomposition = pp_seasonal_decomposition(y, value("period", 4L), value("type", "multiplicative"), value("start_phase", 1L)),
-    ar = , ma = , arma = , arima = , auto_arima = pp_box_jenkins(y, method,
+    arima = , auto_arima = pp_box_jenkins(y, method,
       value("p", 1L), value("d", 1L), value("q", 1L), value("include_constant", TRUE),
       value("period", 1L), value("start_phase", 1L), value("seasonal_search", FALSE),
       value("max_p", 5L), value("max_q", 5L), value("search_mode", "thorough")),

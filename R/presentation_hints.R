@@ -59,7 +59,8 @@ pp_forecast_hint <- function(method) {
     seasonal_factors = "Estimates a repeating seasonal pattern around a stable level. A factor of 1.2 means 20% above the baseline.",
     decomposition = "Centered moving averages help isolate the seasonal pattern. The method forecasts the adjusted trend and restores seasonality.",
     winters = "Updates level, trend and seasonality together. Set the cycle length first. Automatic fitting needs observations after the initial cycles.",
-    box_jenkins = "Uses how the series is related to its own past. Look at the ACF and PACF, choose a model, then check its errors.")
+    arima = "Uses how the series is related to its own past. Look at the ACF and PACF, choose p, d and q, then check the errors. AR, MA and ARMA are special cases.",
+    auto_arima = "Tries ARIMA models within your limits and keeps the one with the lowest AICc. Then check its errors.")
   if (!is.null(detail)) shiny::span(detail)
 }
 

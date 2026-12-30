@@ -13,14 +13,7 @@ pp_ahead_help <- function(method) {
   paste("Forecasts F(t, t+\u03c4) are made at the last observation t and use no later data.", rule)
 }
 
-pp_box_ids <- c("ar", "ma", "arma", "arima", "auto_arima")
-
-# Methods as the user sees them: the five Box-Jenkins families share one screen.
-pp_screen_methods <- function() {
-  catalog <- pp_catalog()
-  rbind(catalog[!catalog$id %in% pp_box_ids, , drop = FALSE],
-        data.frame(id = "box_jenkins", label = "Box-Jenkins (AR, MA, ARMA, ARIMA)", group = "Box-Jenkins", stringsAsFactors = FALSE))
-}
+pp_box_ids <- c("arima", "auto_arima")
 
 # A small "?" that opens a longer explanation.
 pp_help <- function(...) shiny::tags$details(class = "pp-q",
@@ -74,32 +67,29 @@ forecasting_method_controls <- function(ns, method) {
           "Blank = the first two cycles. The initial level and slope refer to the end of these observations. Season of the first observation is the first row's place in the cycle."
           else paste0("Blank = 3 observations for regression and 0 for entered values. With 0, the values you enter are S0",
             if (method != "ses") " and G0", ", before the first observation, as in the course.")))),
-    box_jenkins = shiny::tagList(
-      shiny::radioButtons(ns("model_mode"), "Who chooses the model?",
-        c("I choose from the ACF and PACF" = "manual", "Automatic (lowest AICc)" = "auto")),
-      when("model_mode", "manual",
-        shiny::selectInput(ns("family"), "Model", c("AR(p)" = "ar", "MA(q)" = "ma", "ARMA(p, q)" = "arma", "ARIMA(p, d, q)" = "arima")),
-        shiny::conditionalPanel(sprintf("input['%s'] != 'ma'", ns("family")),
-          shiny::numericInput(ns("p"), "p: number of past values", 1, min = 0, max = 20, step = 1)),
-        when("family", "arima", shiny::numericInput(ns("d"), "d: number of differences", 1, min = 0, max = 2, step = 1)),
-        shiny::conditionalPanel(sprintf("input['%s'] != 'ar'", ns("family")),
-          shiny::numericInput(ns("q"), "q: number of past shocks", 1, min = 0, max = 20, step = 1))),
+    arima = shiny::tagList(
+      shiny::numericInput(ns("p"), "p: number of past values", 1, min = 0, max = 20, step = 1),
+      shiny::numericInput(ns("d"), "d: number of differences", 1, min = 0, max = 2, step = 1),
+      shiny::numericInput(ns("q"), "q: number of past shocks", 1, min = 0, max = 20, step = 1),
+      shiny::p(class = "help-block", "AR(p): d = 0 and q = 0.", shiny::br(), "MA(q): p = 0 and d = 0.", shiny::br(), "ARMA(p, q): d = 0."),
+      pp_more("More settings",
+        shiny::checkboxInput(ns("include_constant"), "Allow a mean / drift where appropriate", TRUE))),
+    auto_arima = shiny::tagList(
+      shiny::numericInput(ns("max_p"), "Largest p", 5, min = 0, max = 10, step = 1),
+      shiny::numericInput(ns("max_q"), "Largest q", 5, min = 0, max = 10, step = 1),
+      shiny::p(class = "help-block", "The app also chooses d. The total AR and MA order is limited to 5."),
       pp_more("More settings",
         shiny::checkboxInput(ns("include_constant"), "Allow a mean / drift where appropriate", TRUE),
-        when("model_mode", "auto",
-          shiny::numericInput(ns("max_p"), "Largest p", 5, min = 0, max = 10, step = 1),
-          shiny::numericInput(ns("max_q"), "Largest q", 5, min = 0, max = 10, step = 1),
-          shiny::selectInput(ns("search_mode"), "Search", c("Thorough (slower)" = "thorough", "Stepwise (faster)" = "fast")),
-          shiny::checkboxInput(ns("seasonal_search"), "Also try seasonal ARIMA", FALSE),
-          shiny::conditionalPanel(sprintf("input['%s']", ns("seasonal_search")), season_length, start_season),
-          shiny::p(class = "help-block", "The total AR and MA order is limited to 5.")))))
+        shiny::selectInput(ns("search_mode"), "Search", c("Thorough (slower)" = "thorough", "Stepwise (faster)" = "fast")),
+        shiny::checkboxInput(ns("seasonal_search"), "Also try seasonal ARIMA", FALSE),
+        shiny::conditionalPanel(sprintf("input['%s']", ns("seasonal_search")), season_length, start_season))))
 }
 
 forecasting_method_ui <- function(id, method) {
   ns <- shiny::NS(id)
-  box <- method == "box_jenkins"
+  box <- method %in% pp_box_ids
   smoothing <- method %in% c("ses", "holt", "winters")
-  identify <- if (box) shiny::div(class = "pp-panel",
+  identify <- if (method == "arima") shiny::div(class = "pp-panel",
     shiny::h4("1. Look at the ACF and PACF"),
     shiny::radioButtons(ns("look_d"), "Series to look at", inline = TRUE,
       c("Original" = "0", "First difference" = "1", "Second difference" = "2")),
@@ -114,12 +104,12 @@ forecasting_method_ui <- function(id, method) {
       shiny::p("If the ACF hardly decays, the series is not stationary. Look at a difference and use ARIMA with that d.")))
   shiny::tagList(identify, shiny::fluidRow(class = "pp-method",
     shiny::column(3, shiny::div(class = "pp-panel pp-settings",
-      shiny::h4(if (box) "2. Choose the model" else "Settings"),
+      shiny::h4(switch(method, arima = "2. Choose the model", auto_arima = "1. Set the search limits", "Settings")),
       forecasting_method_controls(ns, method),
       shiny::actionButton(ns("run"), "Run Forecast", class = "btn-primary btn-block", icon = shiny::icon("play")))),
     shiny::column(9,
       shiny::div(class = "pp-panel",
-        if (box) shiny::h4("3. Forecast"),
+        if (box) shiny::h4(if (method == "arima") "3. Forecast" else "2. Forecast"),
         shiny::uiOutput(ns("status")),
         shiny::div(class = "pp-answer", shiny::uiOutput(ns("next_forecast")), shiny::uiOutput(ns("send_forecast_ui"))),
         shiny::uiOutput(ns("metrics")),
@@ -131,7 +121,7 @@ forecasting_method_ui <- function(id, method) {
         shiny::uiOutput(ns("ahead_note"))),
       shiny::tabsetPanel(
         shiny::tabPanel("Forecast table", shiny::textOutput(ns("accuracy_scope")), DT::DTOutput(ns("forecast_table"))),
-        if (box) shiny::tabPanel("4. Check the model",
+        if (box) shiny::tabPanel(if (method == "arima") "4. Check the model" else "3. Check the model",
           shiny::h4("Errors over time", pp_extra_mark()),
           shiny::p("The errors should scatter around zero with no pattern. Error = forecast - actual."),
           pp_chart_ui(ns, "error_plot", "240px"),
@@ -156,12 +146,8 @@ forecasting_method_ui <- function(id, method) {
 
 forecasting_method_server <- function(id, method, data_bundle, send_forecast = NULL, reset = NULL, send_inventory = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
-    # The Box-Jenkins screen covers four manual families and the automatic search.
-    model <- shiny::reactive({
-      if (method != "box_jenkins") method else if (identical(input$model_mode, "auto")) "auto_arima" else input$family
-    })
     parameters <- shiny::reactive({
-      params <- list(model = model(), n = input$n, search_max = input$search_max,
+      params <- list(n = input$n, search_max = input$search_max,
         parameter_mode = input$parameter_mode, alpha = input$alpha, beta = input$beta, gamma = input$gamma,
         init_mode = input$init_mode, init_count = input$init_count,
         init_level = input$init_level, init_slope = input$init_slope,
@@ -169,7 +155,7 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
         p = input$p, d = input$d, q = input$q, include_constant = input$include_constant,
         seasonal_search = input$seasonal_search, max_p = input$max_p, max_q = input$max_q,
         search_mode = input$search_mode)
-      if (method == "box_jenkins" && !(identical(model(), "auto_arima") && isTRUE(input$seasonal_search))) {
+      if (method == "auto_arima" && !isTRUE(input$seasonal_search)) {
         params$period <- params$start_phase <- 1L
       }
       if (method == "weighted_average" && !identical(input$parameter_mode, "auto")) {
@@ -183,7 +169,7 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
       if (inherits(data, "error")) return(list(error = conditionMessage(data)))
       list(data = data, parameters = parameters())
     })
-    if (method %in% c("seasonal_factors", "decomposition", "winters", "box_jenkins")) {
+    if (method %in% c("seasonal_factors", "decomposition", "winters", "auto_arima")) {
       # Each new upload or calendar interval starts from its natural cycle (12 for monthly dates). A manual
       # season length survives later cell edits of the same data; numeric periods and row order keep it too.
       season_source <- shiny::reactive({
@@ -210,7 +196,7 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
         outcome(list(signature = signature, error = signature$error)); return()
       }
       fit <- tryCatch(shiny::withProgress(message = "Calculating forecast", value = 0.3, {
-        result <- pp_fit(signature$parameters$model, signature$data$y, signature$parameters)
+        result <- pp_fit(method, signature$data$y, signature$parameters)
         shiny::incProgress(0.7)
         result
       }), error = identity)
@@ -224,8 +210,8 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
     apply_settings <- function(settings) {
       for (name in names(settings)) {
         value <- settings[[name]]
-        update <- switch(name, parameter_mode = , init_mode = , model_mode = shiny::updateRadioButtons,
-          season_type = , family = shiny::updateSelectInput, include_constant = NULL, weights = shiny::updateTextInput, shiny::updateNumericInput)
+        update <- switch(name, parameter_mode = , init_mode = shiny::updateRadioButtons,
+          season_type = shiny::updateSelectInput, include_constant = NULL, weights = shiny::updateTextInput, shiny::updateNumericInput)
         if (name == "include_constant") shiny::updateCheckboxInput(session, name, value = value)
         else if (identical(update, shiny::updateRadioButtons) || identical(update, shiny::updateSelectInput)) update(session, name, selected = value)
         else update(session, name, value = value)
@@ -280,6 +266,7 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
       shown <- if (is.data.frame(later)) nrow(later) else 1L
       shiny::tagList(shiny::p(sprintf("Series: %s | Observations: %d | Forecast horizon: %d period%s", signature$data$name,
                                       length(result$actual), shown, if (shown == 1L) "" else "s")),
+        if (!is.null(result$details$model_name)) shiny::p(paste("Model:", result$details$model_name)),
         if (length(result$warnings)) shiny::tags$details(shiny::tags$summary("Method notes"),
           shiny::tags$ul(lapply(result$warnings, shiny::tags$li))))
     })
@@ -433,7 +420,7 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
     output$model_summary <- shiny::renderUI({
       result <- ready(); shiny::req(result, result$details$model)
       order <- result$parameters
-      shiny::tagList(shiny::p(shiny::strong(sprintf("Model: ARIMA(%d, %d, %d)", order$p, order$d, order$q))),
+      shiny::tagList(shiny::p(shiny::strong(paste("Model:", result$details$model_name))),
         shiny::p(sprintf("p = %d past value%s, d = %d difference%s, q = %d past shock%s.", order$p, if (order$p == 1) "" else "s",
           order$d, if (order$d == 1) "" else "s", order$q, if (order$q == 1) "" else "s")),
         if (order$p + order$d + order$q == 0) shiny::p("With p = d = q = 0 the model found no usable pattern, so every forecast is the average of the series."))
@@ -499,7 +486,7 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
       graphics::plot(regression$fitted, regression$residuals, xlab = "Fitted", ylab = "Residual", main = "Residuals versus fitted")
       graphics::abline(h = 0, lty = 2)
     })
-    if (method == "box_jenkins") {
+    if (method == "arima") {
       pp_correlation_chart(input, output, session, "identify_plot", "ACF and PACF", function() {
         data <- current()$data
         shiny::validate(shiny::need(!is.null(data), "Choose a data source first."))
@@ -513,6 +500,8 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
         if (n > 0L && n < 72L) shiny::p(class = "help-block", sprintf(
           "This series has %d observations. Box and Jenkins recommend at least 72, so read the ACF and the model with care.", n))
       })
+    }
+    if (method %in% pp_box_ids) {
       pp_correlation_chart(input, output, session, "acf_original", "Original series", function() {
         result <- ready(); if (!is.null(result)) list(values = result$actual, title = "Original series") })
       pp_correlation_chart(input, output, session, "acf_transformed", "Modelled series", function() {
@@ -576,7 +565,7 @@ pp_calendar_cycle <- function(unit) {
 
 forecasting_ui <- function(id, data_ui = NULL) {
   ns <- shiny::NS(id)
-  methods <- pp_screen_methods()
+  methods <- pp_catalog()
   groups <- unique(methods$group)
   choices <- stats::setNames(lapply(groups, function(group) {
     rows <- methods[methods$group == group, , drop = FALSE]
@@ -604,7 +593,7 @@ forecasting_server <- function(id, data_bundle, send_forecast = NULL, library = 
     if (!is.null(library)) pp_source_server(input, session, library, "forecasting", empty = "Enter rows manually")
     shiny::observeEvent(input$method, shiny::updateTabsetPanel(session, "method_page", selected = input$method))
     output$method_hint <- shiny::renderUI(pp_forecast_hint(shiny::req(input$method)))
-    methods <- pp_screen_methods()
+    methods <- pp_catalog()
     modules <- lapply(methods$id, function(method) {
       forecasting_method_server(paste0("method_", method), method, data_bundle, send_forecast = send_forecast, reset = reset, send_inventory = send_inventory)
     })

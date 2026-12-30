@@ -16,15 +16,13 @@ local({
       `data-target`="Demand",`data-period_column`="Period",`data-time_unit`="period",`data-separator`="auto",`data-decimal`=".")
     session$flushReact()
     stopifnot(length(dataset()$y)==48L)
-    # The five Box-Jenkins families share one screen.
-    screen <- function(id) if (id %in% pp_box_ids) "box_jenkins" else id
     run <- 0
     for (id in pp_catalog()$id) {
       run <- run + 1
-      page <- screen(id)
+      page <- id
       values <- list(n=3,weights="0.5, 0.3, 0.2",parameter_mode="manual",alpha=.2,beta=.1,gamma=.1,
         init_mode="regression",init_count=NA_real_,init_level=NA_real_,init_slope=NA_real_,period=4,start_phase=1,
-        season_type="additive",model_mode=if(id=="auto_arima")"auto" else "manual",family=if(id %in% c("ar","ma","arma","arima"))id else "ar",look_d="0",p=1,d=1,q=1,include_constant=TRUE,seasonal_search=FALSE,max_p=2,max_q=2,search_mode="thorough",run=run-1)
+        season_type="additive",look_d="0",p=1,d=1,q=1,include_constant=TRUE,seasonal_search=FALSE,max_p=2,max_q=2,search_mode="thorough",run=run-1)
       names(values) <- paste0("forecasting-method_",page,"-",names(values))
       do.call(session$setInputs,values)
       do.call(session$setInputs,setNames(list(run),paste0("forecasting-method_",page,"-run")))
@@ -53,7 +51,7 @@ local({
     search <- paste(unlist(output$`forecasting-method_moving_average-search_table`),collapse=" ")
     stopifnot(grepl("Lowest MSE",search,fixed=TRUE),grepl("First evaluated period",search,fixed=TRUE))
   })
-  cat("PASS: all 12 modules share uploaded data, calculate, forecast three periods ahead, invalidate together and block incomplete data.\n")
+  cat("PASS: all 9 modules share uploaded data, calculate, forecast three periods ahead, invalidate together and block incomplete data.\n")
   y <- data$Demand
   cutoff <- length(y)-4L
   base <- y[seq_len(cutoff)]
@@ -73,6 +71,6 @@ local({
   })
   report <- do.call(rbind,rows)
   write.csv(report,file.path(app,"tests","holdout_results.csv"),row.names=FALSE)
-  cat("PASS: chronological one-step holdout predictions for all 12 methods; automatic choices fixed before holdout.\n")
+  cat("PASS: chronological one-step holdout predictions for all 9 methods; automatic choices fixed before holdout.\n")
   print(report,row.names=FALSE)
 })
