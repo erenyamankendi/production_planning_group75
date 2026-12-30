@@ -7,7 +7,7 @@
 | Elif Yavuz | 2230469052 |
 | Eren Yaman Kendi | 2240469025 |
 | Metin Bera Süslü | |
-| Meltem Demirtaş | |
+| Meltem Demirtaş | 2240469069 |
 | Ömer Faruk Fidan | 2210469074 |
 
 An R Shiny course application for forecasting, aggregate planning, learning
