@@ -11,7 +11,9 @@ pp_edit_ui <- function(ns, id, scope) pp_more("Check or edit data",
 # so the edits of each file are kept when the user switches between files. Returns the table with the edits.
 pp_edit_server <- function(input, output, session, id, raw, key, reset = NULL) {
   edits <- shiny::reactiveVal(list())
-  pp_on_reset(reset, function() edits(list()))
+  refresh <- shiny::reactiveVal(0L)
+  redraw <- function() refresh(shiny::isolate(refresh()) + 1L)
+  pp_on_reset(reset, function() { edits(list()); redraw() })
   name <- function(part) paste0(id, "_", part)
   data <- shiny::reactive({
     saved <- edits()[[key()]]
@@ -26,12 +28,13 @@ pp_edit_server <- function(input, output, session, id, raw, key, reset = NULL) {
     current[[key()]] <- table
     edits(current)
   }
-  refresh <- shiny::reactiveVal(0L)
   output[[name("table")]] <- DT::renderDT({
-    refresh()
-    table <- data()
+    # Redrawn for another file and for changed rows; an edited cell is updated in place.
+    refresh(); key(); raw()
+    table <- shiny::isolate(data())
     shiny::req(is.data.frame(table))
     DT::datatable(table, rownames = FALSE, editable = "cell", selection = "multiple", class = "compact stripe hover",
+      callback = pp_edit_callback(session$ns(name("table"))),
       options = list(ordering = FALSE, pageLength = 12L, scrollX = TRUE, dom = if (nrow(table) > 12L) "tp" else "t"))
   }, server = FALSE)
   shiny::observeEvent(input[[name("table_cell_edit")]], {
@@ -46,15 +49,18 @@ pp_edit_server <- function(input, output, session, id, raw, key, reset = NULL) {
     } else if (inherits(old, "POSIXt")) tryCatch(as.POSIXct(text, tz = "UTC"), error = function(e) NA) else text
     if (nzchar(text) && is.na(value)) {
       shiny::showNotification("This column needs another kind of value. The edit was not applied.", type = "error")
-      refresh(refresh() + 1L)
+      pp_show_cell(session, name("table"), edit, old[edit$row])
       return()
     }
     table[[column]][edit$row] <- value
     store(table)
+    pp_show_cell(session, name("table"), edit, table[[column]][edit$row])
   })
   shiny::observeEvent(input[[name("add")]], {
     table <- data()
-    if (is.data.frame(table)) store(table[c(seq_len(nrow(table)), NA_integer_), , drop = FALSE])
+    if (!is.data.frame(table)) return()
+    store(table[c(seq_len(nrow(table)), NA_integer_), , drop = FALSE])
+    redraw()
   })
   shiny::observeEvent(input[[name("delete")]], {
     table <- data()
@@ -62,11 +68,13 @@ pp_edit_server <- function(input, output, session, id, raw, key, reset = NULL) {
     if (!length(rows)) return(shiny::showNotification("Click the rows to delete first.", type = "message"))
     if (length(rows) >= nrow(table)) return(shiny::showNotification("At least one row must stay.", type = "warning"))
     store(table[-rows, , drop = FALSE])
+    redraw()
   })
   shiny::observeEvent(input[[name("undo")]], {
     current <- edits()
     current[[key()]] <- NULL
     edits(current)
+    redraw()
   })
   data
 }

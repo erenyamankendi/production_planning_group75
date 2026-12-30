@@ -359,7 +359,7 @@ data_management_ui <- function(id, shared = FALSE) {
 data_management_server <- function(id, library = NULL, reset = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     rv <- shiny::reactiveValues(data = data.frame(Period = numeric(), Demand = numeric()),
-                                revision = 0L, uploads = 0L, import_error = NULL, source = NULL, pending_delete = integer(),
+                                revision = 0L, redraw = 0L, uploads = 0L, import_error = NULL, source = NULL, pending_delete = integer(),
                                 pending_delete_revision = NA_integer_)
     source_file <- pp_source_server(input, session, library, "forecasting", empty = "Enter rows manually")
     file_sheets <- shiny::reactive({
@@ -436,6 +436,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
         rv$import_error <- paste("Import failed:", conditionMessage(result), "The previous table is retained; forecasting is blocked until a valid file is loaded.")
       } else {
         rv$data <- result
+        rv$redraw <- rv$redraw + 1L
         rv$uploads <- rv$uploads + 1L
         rv$import_error <- NULL
         rv$source <- if (!is.null(known)) known$source else if (!is.null(file)) list(name = file$name,
@@ -468,7 +469,9 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       sync_time_unit(rv$data, input$period_column)
     }, ignoreInit = TRUE)
     output$table <- DT::renderDT({
-      DT::datatable(rv$data, rownames = FALSE, editable = "cell", selection = "multiple",
+      rv$redraw
+      DT::datatable(shiny::isolate(rv$data), callback = pp_edit_callback(session$ns("table")),
+                    rownames = FALSE, editable = "cell", selection = "multiple",
                     class = "compact stripe hover pp-data-table",
                     options = list(pageLength = 12L, scrollX = TRUE, dom = "tip", order = list(),
                                    language = list(emptyTable = "No rows yet. Choose a file or use Add row.")))
@@ -486,11 +489,13 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       }, warning = function(w) NA, error = function(e) NA)
       if (nzchar(trimws(value)) && is.na(converted)) {
         shiny::showNotification("The cell value is incompatible with this column's type. The edit was not applied.", type = "error")
+        pp_show_cell(session, "table", info, original[row])
         rv$revision <- rv$revision + 1L
         return()
       }
       data[row, column] <- converted
       rv$data <- data
+      pp_show_cell(session, "table", info, data[[column]][row])
       rv$revision <- rv$revision + 1L
     })
     shiny::observeEvent(input$add_row, {
@@ -517,6 +522,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       }
       rv$data <- rbind(data, row)
       rownames(rv$data) <- NULL
+      rv$redraw <- rv$redraw + 1L
       rv$revision <- rv$revision + 1L
     })
     shiny::observeEvent(input$delete_rows, {
@@ -539,6 +545,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       }
       if (length(selected)) {
         rv$data <- rv$data[-selected, , drop = FALSE]
+        rv$redraw <- rv$redraw + 1L
         rv$revision <- rv$revision + 1L
         rv$pending_delete <- integer()
       }
@@ -559,6 +566,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       }
       rv$data <- rv$data[order(keys, na.last = TRUE), , drop = FALSE]
       rownames(rv$data) <- NULL
+      rv$redraw <- rv$redraw + 1L
       rv$revision <- rv$revision + 1L
     })
     bundle <- shiny::reactive({

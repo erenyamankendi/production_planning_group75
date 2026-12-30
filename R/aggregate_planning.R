@@ -104,11 +104,13 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
     transferred <- shiny::reactiveVal(NULL)
     pending <- shiny::reactiveVal(NULL)
     forecast_rows <- shiny::reactiveVal(NULL)
+    forecast_redraw <- shiny::reactiveVal(0L)
+    set_forecast <- function(rows) { forecast_rows(rows); forecast_redraw(shiny::isolate(forecast_redraw()) + 1L) }
     reset_count <- shiny::reactive(if (is.function(reset)) reset() else 0L)
-    pp_on_reset(reset, function() { transferred(NULL); pending(NULL); forecast_rows(NULL) })
+    pp_on_reset(reset, function() { transferred(NULL); pending(NULL); set_forecast(NULL) })
     accept_forecast <- function(snapshot) {
       transferred(snapshot)
-      forecast_rows(data.frame(period = as.character(snapshot$period), demand = as.numeric(snapshot$demand),
+      set_forecast(data.frame(period = as.character(snapshot$period), demand = as.numeric(snapshot$demand),
         days = if (is.numeric(input$forecast_days) && length(input$forecast_days) == 1L) input$forecast_days else NA_real_, stringsAsFactors = FALSE))
       shiny::updateTabsetPanel(session, "step", selected = "demand")
       shiny::updateRadioButtons(session, "source", selected = "forecast")
@@ -155,7 +157,7 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
       rows <- forecast_rows()
       if (is.null(rows) || !is.finite(input$forecast_days)) return()
       rows$days <- input$forecast_days
-      forecast_rows(rows)
+      set_forecast(rows)
     })
     shiny::observeEvent(input$days_from_file, {
       rows <- forecast_rows()
@@ -165,30 +167,36 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
       days <- suppressWarnings(as.numeric(data[[column]]))
       if (length(days) < nrow(rows)) return(shiny::showNotification(sprintf("The file has %d rows, but the forecast has %d periods.", length(days), nrow(rows)), type = "warning"))
       rows$days <- days[seq_len(nrow(rows))]
-      forecast_rows(rows)
+      set_forecast(rows)
       shiny::showNotification(sprintf("Working days taken from the first %d rows of the file.", nrow(rows)), type = "message")
     })
     output$forecast_table <- DT::renderDT({
-      input$forecast_table_cell_edit
-      rows <- shiny::req(forecast_rows())
+      forecast_redraw()
+      rows <- shiny::req(shiny::isolate(forecast_rows()))
       names(rows) <- c("Period", "Demand forecast", "Working days")
       DT::formatRound(DT::datatable(rows, rownames = FALSE, selection = "none", editable = list(target = "cell", disable = list(columns = 1L)),
+        callback = pp_edit_callback(session$ns("forecast_table")),
         options = list(ordering = FALSE, pageLength = 12L, dom = if (nrow(rows) > 12L) "tp" else "t")), 2L, 2L)
     }, server = FALSE)
     shiny::observeEvent(input$forecast_table_cell_edit, {
       edit <- input$forecast_table_cell_edit
       rows <- forecast_rows()
       shiny::req(!is.null(rows), edit$row >= 1L, edit$row <= nrow(rows))
+      reject <- function(text, value) {
+        shiny::showNotification(text, type = "error")
+        pp_show_cell(session, "forecast_table", edit, value)
+      }
       if (edit$col == 0L) {
         name <- trimws(edit$value)
-        if (!nzchar(name) || tolower(name) %in% tolower(rows$period[-edit$row])) return(shiny::showNotification("Enter a non-empty, unique period name.", type = "error"))
+        if (!nzchar(name) || tolower(name) %in% tolower(rows$period[-edit$row])) return(reject("Enter a non-empty, unique period name.", rows$period[edit$row]))
         rows$period[edit$row] <- name
       } else if (edit$col == 2L) {
         value <- suppressWarnings(as.numeric(edit$value))
-        if (!is.finite(value) || value < 0 || value != floor(value)) return(shiny::showNotification("Working days must be a non-negative whole number.", type = "error"))
+        if (!is.finite(value) || value < 0 || value != floor(value)) return(reject("Working days must be a non-negative whole number.", rows$days[edit$row]))
         rows$days[edit$row] <- value
       }
       forecast_rows(rows)
+      pp_show_cell(session, "forecast_table", edit, rows[[edit$col + 1L]][edit$row])
     }, priority = 5)
     planning_unit <- shiny::reactive(unit_text(input$planning_unit))
     is_excel <- shiny::reactive({
@@ -283,7 +291,7 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
     shiny::outputOptions(output, "columns_ui", suspendWhenHidden = FALSE)
     renamed <- shiny::reactiveVal(NULL)
     shiny::observeEvent(list(reset_count(), imported(), input$period_column), renamed(NULL), priority = 10)
-    periods <- shiny::reactive({
+    named_periods <- function(labels) {
       if (using_forecast()) {
         snapshot <- transferred()
         if (is.null(snapshot)) pp_stop(paste("No forecast has been sent yet. Run a forecast in Forecasting and choose Send to Aggregate Planning,",
@@ -308,12 +316,12 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
       # The mark the file was read with (detected or chosen); Excel cells are already numbers.
       decimal <- if (using_manual() || is_excel() || is.null(attr(data, "pp_decimal"))) "." else attr(data, "pp_decimal")
       result <- ap_prepare_periods(data, columns[1], columns[2], columns[3], decimal, days_factor = day_factor)
-      labels <- renamed()
       if (length(labels) == nrow(result) && !using_manual()) result$period <- labels
       result$demand <- result$demand * demand_factor
       if (any(!is.finite(result$demand))) pp_stop("The demand conversion produces values outside the numeric range.")
       result
-    })
+    }
+    periods <- shiny::reactive(named_periods(renamed()))
     k <- shiny::reactive({
       if (identical(input$productivity_mode, "historical")) {
         return(ap_productivity(input$past_production, input$past_workers, input$past_days))
@@ -380,12 +388,13 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
       shiny::span(class = "pp-ready", shiny::icon("circle-check"), sprintf("Planning inputs ready for %d periods.", nrow(state$periods)))
     })
     output$period_preview <- DT::renderDT({
-      input$period_preview_cell_edit
+      reset_count()
       shiny::req(!using_forecast())
-      data <- tryCatch(periods(), error = function(e) NULL)
+      data <- tryCatch(named_periods(shiny::isolate(renamed())), error = function(e) NULL)
       shiny::req(!is.null(data))
       names(data) <- c("Period", sprintf("Demand (%s)", unit_text(input$planning_unit)), "Working days")
       DT::datatable(data, rownames = FALSE, editable = list(target = "cell", disable = list(columns = 1:2)),
+                    callback = pp_edit_callback(session$ns("period_preview")),
                     options = list(ordering = FALSE, pageLength = 12L, dom = "tip"))
     }, server = FALSE)
     shiny::observeEvent(input$period_preview_cell_edit, {
@@ -396,10 +405,13 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
       name <- trimws(edit$value)
       if (!nzchar(name) || tolower(name) %in% tolower(data$period[-edit$row])) {
         shiny::showNotification("Enter a non-empty, unique period name.", type = "error")
+        pp_show_cell(session, "period_preview", edit, data$period[edit$row])
         return()
       }
       data$period[edit$row] <- name
       renamed(data$period)
+      # Periods typed by hand keep the names of their own table.
+      pp_show_cell(session, "period_preview", edit, periods()$period[edit$row])
     }, priority = 5)
     review <- ap_method_review_server("methods", data_bundle = bundle, period_data = periods, reset = reset)
     ap_compare_server("compare", attr(review, "request"), reset = reset)

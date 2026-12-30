@@ -72,14 +72,16 @@ ap_method_review_server <- function(id, data_bundle, period_data, reset = NULL) 
                                minimum = NA_real_, maximum = NA_real_, stringsAsFactors = FALSE)
     first_families <- rbind(transform(empty_family, family = "Family A"), transform(empty_family, family = "Family B"))
     family_data <- shiny::reactiveVal(first_families)
+    family_redraw <- shiny::reactiveVal(0L)
+    set_families <- function(data) { family_data(data); family_redraw(shiny::isolate(family_redraw()) + 1L) }
     pp_on_reset(reset, function() {
-      family_data(first_families); suggestion(NULL); result(NULL)
+      set_families(first_families); suggestion(NULL); result(NULL)
       shiny::updateSelectizeInput(session, "change_periods", selected = character())
     })
-    shiny::observeEvent(input$add_family, family_data(rbind(family_data(), empty_family)))
+    shiny::observeEvent(input$add_family, set_families(rbind(family_data(), empty_family)))
     shiny::observeEvent(input$remove_family, {
       data <- family_data()
-      if (nrow(data) > 1L) family_data(head(data, -1L))
+      if (nrow(data) > 1L) set_families(head(data, -1L))
     })
     shiny::observeEvent(input$families_cell_edit, {
       edit <- input$families_cell_edit
@@ -92,18 +94,21 @@ ap_method_review_server <- function(id, data_bundle, period_data, reset = NULL) 
         numeric_value <- suppressWarnings(as.numeric(value))
         if (nzchar(value) && is.na(numeric_value)) {
           shiny::showNotification("Enter a number or leave the cell empty.", type = "error")
+          pp_show_cell(session, "families", edit, data[row, column])
           return()
         }
         value <- numeric_value
       }
       data[row, column] <- value
       family_data(data)
+      pp_show_cell(session, "families", edit, data[row, column])
     }, priority = 5)
     output$families <- DT::renderDT({
-      input$families_cell_edit
-      data <- family_data()
+      family_redraw()
+      data <- shiny::isolate(family_data())
       names(data) <- c("Family", "Setup cost per run", "Annual usage", "Minimum", "Maximum")
       DT::datatable(data, rownames = FALSE, editable = "cell", selection = "none",
+        callback = pp_edit_callback(session$ns("families")),
         options = list(ordering = FALSE, paging = FALSE, dom = "t"))
     }, server = FALSE)
     shiny::observe({

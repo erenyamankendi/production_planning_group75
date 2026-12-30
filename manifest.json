@@ -2528,13 +2528,13 @@
       "checksum": "74b568e3d8c87d201e030f0fa1460f92"
     },
     "R/aggregate_method_review.R": {
-      "checksum": "565ccb956792f7bf7b345d60e32ec9fc"
+      "checksum": "711fa765c7eafbd6a23466f6ccdd0a7c"
     },
     "R/aggregate_methods.R": {
       "checksum": "4da8104fd7bf1b82f624d58e153bf4fe"
     },
     "R/aggregate_planning.R": {
-      "checksum": "57944a26a133fbb8e773bc3579c10e1b"
+      "checksum": "2779a1563c60b00d36a6d0fce3dcc6fa"
     },
     "R/aggregate_results.R": {
       "checksum": "4ee52055950cecea2cfc933174f55631"
@@ -2555,13 +2555,16 @@
       "checksum": "48a823862b7866de319c64d8c40fe6b2"
     },
     "R/data_editor.R": {
-      "checksum": "bafe4ee596f30f9a2d75816ae103ef01"
+      "checksum": "8141c3979106df3defa8bd74abacf5d7"
     },
     "R/data_library.R": {
       "checksum": "ef05e20720d4d0ef9c3b0567c20735ef"
     },
     "R/data_management.R": {
-      "checksum": "45f191e30da6fd382ef168c33935b079"
+      "checksum": "9d70029d8198ca430c12aaaf9b374e4b"
+    },
+    "R/editable_tables.R": {
+      "checksum": "182e1c761117a3f0e3e5fb175daa7be6"
     },
     "R/exponential_smoothing.R": {
       "checksum": "8c7b2e840b6076c07cbfda1167ae2c96"
