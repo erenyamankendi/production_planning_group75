@@ -58,12 +58,17 @@ facility_columns <- function(table, required, label) {
   result
 }
 
-facility_matrix <- function(table, label, allow_m = FALSE) {
+# blank: "error" asks for a number in every cell, "zero" reads an empty cell as 0,
+# "diagonal" does so only from a department to itself.
+facility_matrix <- function(table, label, allow_m = FALSE, blank = "error") {
   row_labels <- table[[1L]]
   if (any(!nzchar(row_labels)) || anyDuplicated(row_labels)) {
     stop(paste0(label, ": give every row a distinct, non-empty name in the first column."), call. = FALSE)
   }
   entries <- as.matrix(table[-1L])
+  empty <- !nzchar(entries) | entries == "-"
+  if (blank == "zero") entries[empty] <- "0"
+  if (blank == "diagonal") entries[empty & outer(row_labels, colnames(entries), "==")] <- "0"
   forbidden <- if (allow_m) toupper(entries) == "M" else matrix(FALSE, nrow(entries), ncol(entries))
   entries[forbidden] <- "0"
   values <- matrix(facility_numeric(entries, label), nrow = nrow(entries),

@@ -1,24 +1,5 @@
 ap_results_ui <- function(ns) {
-  shiny::tagList(
-    shiny::tags$style(shiny::HTML("
-      .pp-plan-chart-header, .pp-plan-chart-tools {
-        display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px;
-      }
-      .pp-plan-chart-header { justify-content: space-between; }
-      .pp-plan-chart-header h4, .pp-plan-chart-tools .form-group,
-      .pp-plan-chart-tools .checkbox { margin: 0; }
-      .pp-plan-chart-tools .shiny-input-container { width: auto; }
-      .pp-plan-chart-header { margin: 16px 0 10px; }
-      .pp-plan-chart-modal .modal-dialog { width: calc(100% - 24px); margin: 12px auto; }
-      .pp-plan-chart-modal .modal-header, .pp-plan-chart-modal .modal-footer {
-        padding: 8px 16px;
-      }
-      .pp-plan-chart-modal .modal-body { padding: 6px 16px; }
-      .pp-plan-chart-canvas { height: 76vh; height: max(320px, calc(100vh - 145px)); }
-      .pp-plan-chart-modal .pp-plan-chart-note { margin-bottom: 0; }
-    ")),
-    shiny::h4("Plan results"), shiny::uiOutput(ns("review_status")),
-    shiny::uiOutput(ns("plan_results")))
+  shiny::tagList(shiny::uiOutput(ns("review_status")), shiny::uiOutput(ns("plan_results")))
 }
 
 ap_chart_note <- function(difference) {
@@ -132,13 +113,13 @@ ap_results_plot <- function(plans, unit, difference = FALSE, expanded = FALSE) {
     ggplot2::scale_y_continuous(labels = format_axis,
       expand = ggplot2::expansion(mult = if (show_gap_labels) 0.12 else 0.05)) +
     ggplot2::labs(x = "Period") +
-    ggplot2::theme_minimal(base_size = if (expanded) 17 else 14) +
+    ggplot2::theme_minimal(base_size = if (expanded) 17 else 13) +
     ggplot2::theme(panel.grid.minor = ggplot2::element_blank(),
       legend.position = "bottom", strip.text = ggplot2::element_text(face = "bold"),
       axis.text = ggplot2::element_text(color = "#354656", size = ggplot2::rel(0.9)),
       axis.title.x = ggplot2::element_text(margin = ggplot2::margin(t = 8)),
       axis.title.y = ggplot2::element_text(margin = ggplot2::margin(r = 8)))
-  if (length(plans) > 1L) plot <- plot + ggplot2::facet_wrap(~plan, ncol = 1, scales = "fixed")
+  if (length(plans) > 1L) plot <- plot + ggplot2::facet_wrap(~plan, ncol = 2, scales = "fixed")
   plot
 }
 
@@ -193,11 +174,10 @@ ap_results_server <- function(input, output, session, current) {
     show_split <- !is.null(info$value$disaggregation)
     rounded_split <- info$value[["rounded_disaggregation"]]
     show_rounded_split <- !is.null(rounded_split) && !is.null(rounded)
-    two_tables <- function(first, second = NULL, heading = NULL, rounded_heading = NULL) {
-      shiny::fluidRow(
-        shiny::column(if (is.null(second)) 12 else 6, shiny::h5("Original plan"), heading, DT::DTOutput(ns(first))),
-        if (!is.null(second)) shiny::column(6, shiny::h5(info$rounded_name), rounded_heading, DT::DTOutput(ns(second))))
-    }
+    # Side by side on a wide screen, one below the other on a narrow one.
+    two_tables <- function(first, second = NULL, heading = NULL, rounded_heading = NULL) shiny::div(class = "pp-pair",
+      shiny::div(shiny::h5("Original plan"), heading, DT::DTOutput(ns(first))),
+      if (!is.null(second)) shiny::div(shiny::h5(info$rounded_name), rounded_heading, DT::DTOutput(ns(second))))
     ending <- function(plan) {
       shiny::p(sprintf("Ending inventory %.7g %s", plan$ending_inventory, info$settings$unit))
     }
@@ -205,37 +185,28 @@ ap_results_server <- function(input, output, session, current) {
       notes <- unique(split$notes[nzchar(split$notes)])
       if (length(notes)) shiny::p(class = "text-muted", paste(notes, collapse = " "))
     }
-    shiny::tagList(
-      shiny::h4("Period plans"),
-      shiny::p(sprintf("Production, demand, inventory and capacity are in %s.", info$settings$unit)),
-      if (identical(rounding$status, "infeasible")) {
-        shiny::div(class = "alert alert-warning", shiny::strong("Whole-worker plan is infeasible. "), rounding$message)
-      } else if (length(rounding$message) && nzchar(rounding$message)) {
-        shiny::p(class = "text-muted", rounding$message)
-      },
-      two_tables("original_plan", if (!is.null(rounded)) "rounded_plan", ending(original),
-        if (!is.null(rounded)) ending(rounded)),
-      shiny::h4("Cost comparison"), DT::DTOutput(ns("plan_costs")),
-      shiny::div(class = "pp-plan-chart-header",
-        shiny::h4("Cumulative production and net demand"),
-        shiny::div(class = "pp-plan-chart-tools",
-          shiny::checkboxInput(ns("show_difference"), "Show difference"),
-          shiny::actionButton(ns("expand_chart"), "Expand chart", icon = shiny::icon("expand"),
-            class = "btn-sm", `aria-haspopup` = "dialog"))),
-      shiny::plotOutput(ns("plan_plot"), height = if (is.null(rounded)) "365px" else "620px", fill = FALSE),
-      shiny::p(class = "text-muted", shiny::textOutput(ns("plan_chart_note"), inline = TRUE)),
-      if (!is.null(original$allocation)) shiny::tagList(
-        shiny::h4("Transportation allocation"),
-        shiny::p(sprintf("Allocated quantities are in %s. Unused capacity and ending inventory are separate destinations.", info$settings$unit)),
+    tabs <- list(
+      shiny::tabPanel("Plan table",
+        shiny::p(sprintf("Production, demand, inventory and capacity are in %s.", info$settings$unit)),
+        if (!identical(rounding$status, "infeasible") && length(rounding$message) && nzchar(rounding$message)) shiny::p(class = "text-muted", rounding$message),
+        two_tables("original_plan", if (!is.null(rounded)) "rounded_plan", ending(original), if (!is.null(rounded)) ending(rounded))),
+      shiny::tabPanel("Costs", DT::DTOutput(ns("plan_costs"))),
+      if (!is.null(original$allocation)) shiny::tabPanel("Transportation table",
+        shiny::p(sprintf("Quantities are in %s. Unused capacity and ending inventory are separate destinations.", info$settings$unit)),
         two_tables("transport_original", if (!is.null(rounded$allocation)) "transport_rounded")),
-      if (show_split) shiny::tagList(
-        shiny::h4("Product family allocations"),
+      if (show_split) shiny::tabPanel("Product families",
         shiny::p(sprintf("Allocations are in %s. Annual setup estimates are separate from the aggregate plan costs.", info$settings$unit)),
         two_tables("split_original", if (show_rounded_split) "split_rounded",
           split_notes(info$value$disaggregation), if (show_rounded_split) split_notes(rounded_split)),
-        if (!is.null(info$value$rounded_disaggregation_error)) {
-          shiny::div(class = "alert alert-warning", info$value$rounded_disaggregation_error)
-        }))
+        if (!is.null(info$value$rounded_disaggregation_error)) shiny::div(class = "alert alert-warning", info$value$rounded_disaggregation_error)))
+    shiny::tagList(
+      if (identical(rounding$status, "infeasible")) shiny::div(class = "alert alert-warning",
+        shiny::strong("Whole-worker plan is infeasible. "), rounding$message),
+      shiny::div(class = "pp-panel", shiny::h4("Cumulative production and net demand"),
+        pp_chart_ui(ns, "plan_plot", "360px"),
+        shiny::checkboxInput(ns("show_difference"), "Show the difference instead", isTRUE(shiny::isolate(input$show_difference))),
+        shiny::p(class = "text-muted", shiny::textOutput(ns("plan_chart_note"), inline = TRUE))),
+      do.call(shiny::tabsetPanel, Filter(Negate(is.null), tabs)))
   })
 
   output$original_plan <- DT::renderDT({
@@ -259,39 +230,20 @@ ap_results_server <- function(input, output, session, current) {
     }
     ap_results_datatable(data, cost = TRUE)
   }, server = FALSE)
-  chart <- function(expanded = FALSE, difference = isTRUE(input$show_difference)) {
-    info <- comparison()
-    ap_results_plot(info$plans, info$settings$unit, difference = difference, expanded = expanded)
-  }
-  chart_alt <- "Cumulative production and net demand by period, or their supply difference when Show difference is selected."
   output$plan_chart_note <- shiny::renderText(ap_chart_note(isTRUE(input$show_difference)))
-  output$plan_plot <- shiny::renderPlot(chart(), alt = chart_alt)
-  output$expanded_plan_plot <- shiny::renderPlot(chart(expanded = TRUE, difference = FALSE), alt = chart_alt)
-  output$expanded_difference_plot <- shiny::renderPlot(chart(expanded = TRUE, difference = TRUE), alt = chart_alt)
-  shiny::observeEvent(input$expand_chart, {
-    comparison()
-    ns <- session$ns
-    difference <- isTRUE(input$show_difference)
-    title <- if (difference) "Cumulative supply minus net demand" else "Cumulative production and net demand"
-    plot_id <- if (difference) "expanded_difference_plot" else "expanded_plan_plot"
-    dialog <- shiny::modalDialog(
-      title = shiny::span(id = ns("expanded_chart_title"), title),
-      shiny::div(class = "pp-plan-chart-canvas",
-        shiny::plotOutput(ns(plot_id), height = "100%", fill = FALSE)),
-      shiny::p(class = "text-muted pp-plan-chart-note", ap_chart_note(difference)),
-      footer = shiny::modalButton("Close"), easyClose = TRUE)
-    dialog <- shiny::tagAppendAttributes(dialog, class = "pp-plan-chart-modal",
-      role = "dialog", `aria-modal` = "true", `aria-labelledby` = ns("expanded_chart_title"),
-      `data-return-focus` = ns("expand_chart"))
-    # Restore keyboard focus before Shiny removes the dialog from the page.
-    dialog <- shiny::tagAppendChild(dialog, shiny::tags$script(shiny::HTML("
-      $('#shiny-modal').one('hidden.bs.modal', function () {
-        var trigger = document.getElementById(this.getAttribute('data-return-focus'));
-        if (trigger) trigger.focus({preventScroll: true});
-      });
-    ")))
-    shiny::showModal(dialog, session = session)
-  }, ignoreInit = TRUE)
+  pp_chart_server(input, output, session, "plan_plot", "Cumulative production and net demand", function(size) {
+    info <- comparison()
+    ap_results_plot(info$plans, info$settings$unit, difference = isTRUE(input$show_difference), expanded = size > 12)
+  }, function(x, panel) {
+    plans <- comparison()$plans
+    rows <- (if (!is.null(panel) && panel %in% names(plans)) plans[[panel]] else plans[[1L]])$rows
+    i <- min(max(1L, round(x)), nrow(rows))
+    list(x = i, lines = c(Period = rows$period[i], "Cumulative production" = pp_tip_number(cumsum(rows$production)[i]),
+      if (any(rows$subcontract > 0)) c("Total supply" = pp_tip_number(rows$cumulative_supply[i])),
+      "Cumulative net demand" = pp_tip_number(rows$cumulative_net_demand[i]),
+      Difference = pp_tip_number(rows$cumulative_supply[i] - rows$cumulative_net_demand[i]),
+      Workers = ap_format_number(rows$workforce[i]), Inventory = pp_tip_number(rows$inventory[i])))
+  })
   output$transport_original <- DT::renderDT({
     info <- comparison()
     allocation <- info$plans[[1L]]$allocation

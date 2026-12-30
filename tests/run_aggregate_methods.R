@@ -303,4 +303,39 @@ local({
   html <- htmltools::renderTags(aggregate_planning_ui("aggregate"))$html
   stopifnot(grepl("Per worker per day (payroll)", html, fixed = TRUE))
   cat("PASS payroll per worker-day converts with K, and the course level plan costs 1,086,790.\n")
+
+  # Critical months and the search for mixed plans. Course example: critical months March and May, so the
+  # workforce changes in periods 1, 4 and 6 (471,690 with whole workers); changes in 1, 5 and 8 cost 469,065.
+  k <- 520 / (38 * 40)
+  hybrid <- settings(c(420, 280, 460, 190, 310, 145, 110, 125), c(22, 16, 23, 20, 21, 22, 21, 22), workforce = 40, opening = 200,
+    ending = 100, k = k, costs = c(800, 1250, 8.5, 75 / k, 0, 0))
+  hybrid$regular_basis <- "worker_day"
+  critical <- ap_critical_periods(hybrid)
+  stopifnot(identical(critical$critical, c(3L, 5L)), identical(critical$starts, c(1L, 4L, 6L)))
+  best <- ap_best_changes(hybrid, 3)
+  stopifnot(identical(best$sets[[1L]], c(1L, 5L, 8L)), best$tried == 93L, !anyDuplicated(round(best$cost, 6)))
+  close_to(round(best$cost[1L]), 469065)
+  fails(ap_best_changes(settings(rep(10, 30), k = 1), 6), "too many combinations")
+  table <- ap_compare_plans(list(settings = hybrid, overtime_ratio_box = 1, overtime_box = "1000", subcontract_box = "0"))
+  value <- function(plan, column) table[[column]][table$Plan == plan]
+  stopifnot(table$Plan[1L] == "Mixed, best periods", !is.unsorted(table$Whole))
+  close_to(round(value("Mixed, critical months", "Whole")), 471690)
+  # Fair comparison: with a payroll, the transportation plan also pays its idle workers.
+  plain <- ap_run_review(list(settings = hybrid, method = "transport_optimal", change_periods = NULL, allow_overtime = TRUE,
+    allow_idle = FALSE, allow_subcontract = TRUE, overtime_ratio = 1, overtime_limit = "1000", subcontract_limit = "0", idle_cost = 0))$plan
+  close_to(value("Transportation, minimum cost", "Whole"), plain$total_cost + sum(plain$rows$idle) * 75 / k)
+  cat("PASS critical months, best periods and the plan comparison match the course example.\n")
+
+  # A forecast with several periods becomes the planning table.
+  offer <- shiny::reactiveVal(NULL)
+  shiny::testServer(aggregate_planning_server, args = list(forecast_offer = offer), {
+    session$setInputs(source = "forecast", planning_unit = "units")
+    offer(list(period = c("49", "50", "51"), demand = c(10, 20, 30), series = "Demand", method = "Holt's Method", revision = 1L))
+    session$flushReact()
+    fails(periods(), "Enter the working days")
+    session$setInputs(forecast_days = 20)
+    session$setInputs(forecast_table_cell_edit = list(row = 2L, col = 2L, value = "18"))
+    stopifnot(identical(periods()$demand, c(10, 20, 30)), identical(periods()$days, c(20, 18, 20)))
+  })
+  cat("PASS several forecast periods reach the planning table with editable working days.\n")
 })

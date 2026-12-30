@@ -16,18 +16,23 @@ local({
       `data-target`="Demand",`data-period_column`="Period",`data-time_unit`="period",`data-separator`="auto",`data-decimal`=".")
     session$flushReact()
     stopifnot(length(dataset()$y)==48L)
+    # The five Box-Jenkins families share one screen.
+    screen <- function(id) if (id %in% pp_box_ids) "box_jenkins" else id
+    run <- 0
     for (id in pp_catalog()$id) {
+      run <- run + 1
+      page <- screen(id)
       values <- list(n=3,weights="0.5, 0.3, 0.2",parameter_mode="manual",alpha=.2,beta=.1,gamma=.1,
         init_mode="regression",init_count=NA_real_,init_level=NA_real_,init_slope=NA_real_,period=4,start_phase=1,
-        season_type="additive",p=1,d=1,q=1,include_constant=TRUE,seasonal_search=FALSE,max_p=2,max_q=2,search_mode="thorough",run=0)
-      names(values) <- paste0("forecasting-method_",id,"-",names(values))
+        season_type="additive",model_mode=if(id=="auto_arima")"auto" else "manual",family=if(id %in% c("ar","ma","arma","arima"))id else "ar",look_d="0",p=1,d=1,q=1,include_constant=TRUE,seasonal_search=FALSE,max_p=2,max_q=2,search_mode="thorough",run=run-1)
+      names(values) <- paste0("forecasting-method_",page,"-",names(values))
       do.call(session$setInputs,values)
-      do.call(session$setInputs,setNames(list(1),paste0("forecasting-method_",id,"-run")))
-      result <- methods[[id]]$result()
+      do.call(session$setInputs,setNames(list(run),paste0("forecasting-method_",page,"-run")))
+      result <- methods[[page]]$result()
       stopifnot(!is.null(result),is.finite(result$forecast),result$metrics$count>0)
-      do.call(session$setInputs,setNames(list(3),paste0("forecasting-method_",id,"-horizon")))
-      later <- methods[[id]]$ahead()
-      stopifnot(identical(methods[[id]]$result(),result),is.data.frame(later),identical(later$Period,c("49","50","51")),
+      do.call(session$setInputs,setNames(list(3),paste0("forecasting-method_",page,"-horizon")))
+      later <- methods[[page]]$ahead()
+      stopifnot(identical(methods[[page]]$result(),result),is.data.frame(later),identical(later$Period,c("49","50","51")),
         isTRUE(all.equal(later$Forecast[1],result$forecast)),all(is.finite(later$Forecast)))
     }
     session$setInputs(`data-table_cell_edit`=list(row=1L,col=1L,value="94"))

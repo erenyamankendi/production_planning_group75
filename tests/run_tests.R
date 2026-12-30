@@ -139,17 +139,36 @@ local({
     close_to(round(course$details$seasonal$Factor, 3), c(0.708,1.042,1.375,0.875))
     fails(pp_seasonal_factors(c(rep(1, 7),0), 4), "positive")
   })
-  check("Classical decomposition handles even/odd cycles without fabricated endpoints", {
+  check("Decomposition follows the course: book Example 2.7, the three-shift slide and filled ends", {
+    book <- pp_seasonal_decomposition(c(10, 20, 26, 17, 12, 23, 30, 22), 4)
+    close_to(book$details$decomposition$Trend, c(18.8125, 18.8125, 18.5, 19.125, 20, 21.125, 20.5625, 20.5625))
+    close_to(round(book$details$seasonal$Factor, 4), c(0.5583, 1.0618, 1.4134, 0.9665))
+    close_to(round(pp_ahead(book, 4)$Forecast, 2), c(12.94, 25.36, 34.76, 24.46))
+    shifts <- pp_seasonal_decomposition(c(30, 42, 54, 33, 45, 54, 36, 45, 60, 36, 48, 63), 3)
+    close_to(round(pp_ahead(shifts, 3)$Forecast, 1), c(38.1, 50.9, 65.5))
     result <- pp_seasonal_decomposition(seasonal, 4, "additive")
     close_to(sum(result$details$seasonal$Factor), 0)
-    close_to(result$forecast, 140)
-    stopifnot(is.na(result$details$decomposition$Trend[1]), is.na(tail(result$details$decomposition$Trend,1)))
-    odd <- 50 + (1:18) + rep(c(-3,0,3),6)
-    close_to(pp_seasonal_decomposition(odd, 3)$forecast, 66)
-    positive <- rep(c(80,100,120,100), 4)
-    result <- pp_seasonal_decomposition(positive, 4, "multiplicative")
-    close_to(mean(result$details$seasonal$Factor), 1)
-    close_to(result$forecast, 80)
+    flat <- pp_seasonal_decomposition(rep(c(80, 100, 120, 100), 4), 4)
+    close_to(mean(flat$details$seasonal$Factor), 1)
+    close_to(flat$forecast, 80)
+  })
+  check("Prediction interval is forecast +/- 1.96 x 1.25 x MAD outside Box-Jenkins", {
+    fit <- pp_moving_average(c(200, 250, 175, 186, 225, 285, 305, 190), 3)
+    row <- pp_interval(fit, pp_ahead(fit, 1))
+    close_to(c(fit$metrics$mad, row$Lower_95, row$Upper_95), c(57.6, 260 - 141.12, 260 + 141.12))
+    model <- pp_box_jenkins(seasonal, "ar", p = 1)
+    own <- pp_ahead(model, 2)
+    stopifnot(identical(pp_interval(model, own), own))
+  })
+  check("Method comparison uses only the visible periods and ranks by MAD", {
+    y <- c(10, 12, 11, 13, 12, 14, 13, 15, 14, 16, 15, 17)
+    result <- pp_compare_methods(y, 3, 2)
+    changed <- pp_compare_methods(c(head(y, -3), 100, 200, 300), 3, 2)
+    stopifnot(!is.unsorted(result$table$MAD), identical(result$forecasts$holt, changed$forecasts$holt))
+    used <- result$inputs$holt
+    holt <- pp_smoothing(head(y, -3), "holt", alpha = used$alpha, beta = used$beta)
+    close_to(result$forecasts$holt, pp_ahead(holt, 3)$Forecast)
+    close_to(result$table$MAD[result$table$id == "holt"], mean(abs(pp_ahead(holt, 3)$Forecast - tail(y, 3))))
   })
   check("Winters manual/regression initialization and seasonal alignment", {
     for (mode in c("manual", "regression")) {
@@ -508,7 +527,7 @@ local({
               identical(later(NULL), c("3", "4", "5")),
               identical(later(c("Jan-49", "Feb-49"), ahead = 1L), "After Feb-49"))
   })
-  check("Periods ahead changes the table without refitting and refuses values outside 1 to 60", {
+  check("Periods ahead changes the table without refitting and refuses values above the limit", {
     holt_data <- list(y = c(10, 12, 15, 14, 18), name = "Demand", labels = as.character(1:6), future = as.character(6:65), revision = 0L)
     shiny::testServer(forecasting_method_server, args = list(method = "holt", data_bundle = shiny::reactive(holt_data)), {
       session$setInputs(parameter_mode = "manual", alpha = .5, beta = .5, init_mode = "manual", init_count = 1,
@@ -523,7 +542,7 @@ local({
       for (bad in list(0, 2.5, 61, NA_real_)) {
         session$setInputs(horizon = bad)
         stopifnot(is.null(ahead()), identical(ready(), fitted),
-                  grepl("Periods ahead to forecast must be an integer between 1 and 60.", output$ahead_note$html, fixed = TRUE))
+                  grepl("Periods ahead to forecast must be a whole number from 1 to 12. You have 5 observations.", output$ahead_note$html, fixed = TRUE))
       }
     })
     # A falling trend extended past zero is shown as it is, with a note.

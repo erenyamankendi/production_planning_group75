@@ -14,6 +14,51 @@ An R Shiny course application for forecasting, aggregate planning, learning
 curves, facility layout, facility location and inventory planning. The modules
 share a common menu.
 
+## Shared files and menu
+
+The app opens on a start page and every section has the same side menu. Upload
+one or more Excel (.xlsx) or CSV files on the start page or in Data Management.
+The app suggests a section for each file from its column names, and the user can
+change it. The sections list these files under their data source, and each
+section still accepts its own upload. **Reset** at the top right puts a section
+back to its first state and keeps the files.
+Files stay in the current session only. **Check or edit data** changes the values
+on the page, and the uploaded file does not change.
+
+## Added by our group
+
+These features are not asked for in the assignments. They are marked with a
+star in the app, and **Added by Group 75** lists them with a way to check each.
+
+- Shared files: several uploads that all sections can use.
+- Compare methods: hides the last periods, forecasts them with each method and
+  ranks the methods by MAD.
+- 95% prediction interval: forecast +/- 1.96 x 1.25 x MAD, because 1.25 x MAD
+  estimates the standard deviation of the errors. Box-Jenkins uses its own model.
+- Errors over time for Box-Jenkins models.
+- Charts show the values under the pointer and open in a large window.
+- Send to Inventory Planning: the average forecast becomes the demand, with a
+  warning when the forecasts are not constant.
+- Additive seasonality next to the multiplicative form of the course.
+- Use this method: opens the best method and finds its settings again from all periods.
+- Forecast limit: up to the number of observations, at least 12 and at most 60 periods.
+- Compare plans: the cost of every planning method in one table.
+- Critical months and best periods for the mixed plan.
+- Automatic idle cost (daily wage / K) when the wage is a payroll.
+- Send to Aggregate Planning (all periods): a forecast becomes planning demand.
+- CORELAP: total closeness rating (A = 6, E = 5, I = 4, O = 3, U = 2, X = 1) and
+  placement order, with a drawing and its adjacency score (A = 64, E = 16, I = 4,
+  O = 1, U = 0, X = -1024). Blocks follow the areas, or are equal squares without areas.
+- Layout drawings before and after CRAFT, and a click on two departments to
+  exchange them and see the new cost.
+- Distances of the From-to chart from the department centres.
+- Map of Facility Location, and the best possible point next to the candidates.
+- One Excel file for all tables of Facility Layout or Facility Location, and a
+  download of the tables that also serves as a template.
+- Reset for each section, and file data that can be edited on the page.
+- Delete buttons for rows and columns in the editable tables, with undo.
+- Manual planning table: periods, demand and working days without a file.
+
 ## Run locally
 
 Clone the repository and open its folder:
@@ -40,8 +85,9 @@ In RStudio you can also open `app.R` and click **Run App**.
 
 ## Data and calculations
 
-Upload XLSX or CSV data in **Data Management**, select the numeric target and
-period column, then choose the calendar interval when using dates. A period
+Choose a file under **Data source** in Forecasting, select the series and the
+period column, then the calendar interval when using dates. **Check or edit
+data** shows the rows and opens by itself for manual entry. A period
 column may hold numbers, Excel dates, ISO dates (2026-01-31), ISO months
 (2026-01) or day-first dates (31.01.2026); other text labels are kept as names
 and the row order is used. CSV files may be UTF-8 or Windows-1254 (Turkish
@@ -54,10 +100,10 @@ target cells are intentionally empty. Sorting and deletion require explicit
 user actions. Invalid, duplicate or irregular periods are reported with the
 row concerned rather than silently changed.
 
-Within **Forecasting**, choose Stationary Series, Trend Series, Seasonal Series
-or Box-Jenkins, select a method, set its parameters, and click **Run Forecast**.
+Within **Forecasting**, open **Forecast**, choose a method (grouped as stationary,
+trend, seasonal and Box-Jenkins), set its parameters and click **Run Forecast**.
 Changing data or settings invalidates old results. **Periods ahead to
-forecast** (1 to 60, default 1) adds the forecasts F(t, t+τ) made at the last
+forecast** (default 1) adds the forecasts F(t, t+τ) made at the last
 observation to the table and plot without refitting: moving averages and
 simple exponential smoothing stay flat, Holt adds τ slopes, seasonal methods
 use the factor of each later period's season, and Box-Jenkins models give
@@ -74,7 +120,8 @@ Weighted moving-average weights are entered by hand or found by a minimum-MSE
 search: non-negative weights summing to 1 for N up to 10, solved exactly by
 checking every set of non-zero weights.
 
-Errors are actual minus forecast. Metrics include only the displayed evaluation
+Errors follow the course definition, forecast minus actual (e = F - D).
+Box-Jenkins residuals are actual minus fitted, as in the model equations. Metrics include only the displayed evaluation
 periods; future periods and unavailable warm-up forecasts are excluded. MAPE is
 unavailable when an evaluated actual is zero. Historical fitted errors and
 parameter-selection scores are explicitly labelled and are not presented as
@@ -88,9 +135,15 @@ exponential smoothing and Holt's method defaults to a prefix of 0: the entered
 level and slope are S0 and G0 before the first observation, as in the course,
 and every observation is forecast. Winters estimates seasonal starts
 from at least two cycles and supports additive or multiplicative seasonality.
-Multiplicative seasonal methods require positive observations. Classical
-decomposition uses centered moving averages followed by a linear trend on the
-seasonally adjusted series; its historical fit uses the fitted sample.
+Multiplicative seasonality is the default, as in the course, and requires
+positive observations. Decomposition uses centered moving averages followed by a linear trend on the
+seasonally adjusted series; its historical fit uses the fitted sample. The
+missing averages at both ends take the nearest one (odd season length) or the
+mean of the two nearest (even), as in the book and this year's slides.
+
+The Box-Jenkins screen starts with the ACF and PACF of the series, with limits
+of +/- 2 / sqrt(n). The user then chooses AR, MA, ARMA or ARIMA, or lets the app
+search, and checks the errors and the residual ACF and PACF.
 
 Automatic ARIMA selects by AICc within the displayed bounds. Thorough search
 disables stepwise selection; both search modes disable likelihood approximation.
@@ -123,7 +176,11 @@ plan is shown next to the original.
 
 ## Facility Layout and Facility Location (Assignment 4)
 
-Open either module from the main menu and edit the example cells. Use **Paste
+Open either module from the main menu and edit the example cells, or choose an
+Excel file whose worksheets are named Trips, Distances, Coordinates, Assignment
+costs and Relationships, or Factors, Site costs, Points and Candidates. Tables
+missing from the file keep the values on the page. Enter moves to the next row.
+The From-to chart and CRAFT use the same trips, and an empty trip cell is 0. Use **Paste
 or resize table** to replace a table with a spreadsheet selection (including
 column headers) or CSV. The results recalculate as the inputs change. Layout
 matrices use department names to match rows and columns across tables.
@@ -133,6 +190,7 @@ matrices use department names to match rows and columns across tables.
 | From-to chart | Directed route costs, highlighted maximum cells, incoming and outgoing totals, and total handling cost. |
 | Assignment model | Minimum-cost Hungarian assignment. Enter `M` for a forbidden pair. Surplus locations receive zero-cost dummy machines. |
 | Pairwise exchange (CRAFT) | Starting and final centroids, cost and savings, and every candidate swap at each iteration through the final local optimum. |
+| CORELAP (added by Group 75) | Total closeness ratings, placement order with reasons, a drawing of the layout and its adjacency score. |
 | Factor rating and break-even | Weighted site scores and ranks, total-cost lines, pairwise crossovers, the cheapest sites at a selected volume, the volume range where each site is cheapest and, with a selling price, the profit. |
 | Load-distance and centre of gravity | Candidate rankings under rectilinear or Euclidean distance and the load-weighted centre of gravity. |
 | Single new facility | Sorted coordinates, cumulative loads and weighted-median solution ranges. The Euclidean solution shows the Weiszfeld iterations starting from the centre of gravity. |
@@ -144,7 +202,9 @@ a session. The candidate sites are used only for the load-distance comparison.
 
 Upload an item list (Excel or CSV) with item code, demand and unit cost; the
 ordering/setup cost S, holding cost h, production rate P and lead time can be
-added per item. Single-item methods also accept manual input. Choose the time
+added per item. Single-item methods also accept manual input, or the average of
+a forecast sent from Forecasting. EOQ, EPQ and the discount model assume a
+constant demand, so the app warns when the sent forecasts are not constant. Choose the time
 unit of demand, lead time and production rate (working day, week, month, year)
 and the working days per year; all values are converted to years before any
 calculation. Holding cost is entered as h or as I x c. Order quantities and
@@ -167,6 +227,9 @@ Shiny module, uploads and downloads.
 Run `Rscript --vanilla tests/run_inventory_course.R` to compare the inventory
 calculations with six worked examples from the course slides.
 
+`Rscript --vanilla tests/run_shared_files.R` checks the shared files, the manual
+planning table and the sign of the errors.
+
 ## Verification and structure
 
 Run `Rscript --vanilla tests/run_tests.R` from the repository folder.
@@ -182,17 +245,22 @@ Run `Rscript --vanilla tests/run_aggregate_methods.R` for the Assignment 3
 references, including the course's chase, level and mixed plans with whole
 workers.
 
-Run `Rscript --vanilla tests/run_facility_course.R` for six original Assignment 4
-examples with hand-calculated expected results.
-
 Run `Rscript --vanilla tests/run_facilities.R` for the Assignment 4 numerical
 references and `Rscript --vanilla tests/run_facility_integration.R` for Shiny
-input changes and validation.
+input changes and validation. `Rscript --vanilla tests/run_facility_files.R`
+checks the Excel files of both facility sections, CORELAP and the drawing scores
+against worked examples of the course.
 
 - `app.R`: common application navigation and module wiring.
-- `R/data_management.R`: shared dataset editing and validation.
+- `R/app_shell.R`: start page, side menu, Reset and the list of features added by the group.
+- `R/data_library.R` and `R/data_editor.R`: shared files and the editing of file data in a section.
+- `R/data_management.R`: file reading, the data box of Forecasting and period validation.
+- `R/chart_tools.R`: charts with values under the pointer and a large window.
 - `R/forecast_core.R`: calculation functions independent of the interface.
-- `R/forecasting.R`: namespaced forecasting interfaces and servers.
+- `R/forecasting.R` and `R/forecast_compare.R`: forecasting screens and the comparison of methods.
+- `R/aggregate_*.R`: aggregate planning inputs, methods, results and the comparison of plans.
+- `R/facility_layout*.R`, `R/facility_corelap.R` and `R/facility_location*.R`: facility models and screens.
+- `R/facility_inputs.R` and `R/facility_files.R`: editable tables and their Excel files.
 - `R/inventory_core.R` and `R/inventory.R`: inventory calculations and their interface.
 - `R/ogrenme.R`: learning curve module: first-unit time a, learning rate L and unit u give b, Y(u), cumulative and average time.
 - `tests/fixtures/seasonal_demand.csv`: deterministic synthetic example data.

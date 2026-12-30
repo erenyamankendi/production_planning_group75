@@ -1,5 +1,6 @@
 # Calculation functions are independent of Shiny sessions and file uploads.
-# Forecast errors consistently mean actual minus forecast.
+# Forecast errors follow the course definition e(t) = F(t) - D(t), forecast minus actual.
+# The shocks (residuals) of Box-Jenkins models are actual minus fitted, as in the course model equations.
 
 pp_stop <- function(message) stop(message, call. = FALSE)
 
@@ -41,7 +42,7 @@ pp_metrics <- function(actual, fitted, evaluation = seq_along(actual)) {
   idx <- evaluation[is.finite(actual[evaluation]) & is.finite(fitted[evaluation])]
   if (!length(idx)) return(list(mad = NA_real_, mse = NA_real_, mape = NA_real_,
                                 count = 0L, periods = integer(), note = "No historical forecast errors are available."))
-  errors <- actual[idx] - fitted[idx]
+  errors <- fitted[idx] - actual[idx]
   has_zero <- any(actual[idx] == 0)
   list(mad = mean(abs(errors)), mse = mean(errors^2),
        mape = if (has_zero) NA_real_ else 100 * mean(abs(errors / actual[idx])),
@@ -59,7 +60,7 @@ pp_result <- function(method, y, fitted, next_forecast, parameters = list(),
   if (all(y >= 0) && next_forecast < 0) warnings <- c(warnings,
     "The model produced a negative forecast for a non-negative series. The forecast has not been clipped; review the method and settings.")
   list(method = method, actual = y, fitted = as.numeric(fitted),
-       forecast = as.numeric(next_forecast), errors = y - fitted,
+       forecast = as.numeric(next_forecast), errors = fitted - y,
        metrics = metrics, parameters = parameters, accuracy_label = accuracy_label,
        details = details, warnings = unique(c(warnings, metrics$note[nzchar(metrics$note)])),
        ahead = ahead)
@@ -70,6 +71,10 @@ pp_result <- function(method, y, fitted, next_forecast, parameters = list(),
 # with the seasonal factor of period t + tau (Winters, decomposition, Quick and Dirty), or the fitted
 # Box-Jenkins model. The first row is always the next-period forecast.
 pp_ahead_max <- 60L
+
+# Group choice, not a course rule: at least 12 periods (one year of months), then as many as the
+# observations, and never more than 60.
+pp_ahead_limit <- function(observations) as.integer(min(pp_ahead_max, max(12L, observations)))
 
 pp_ahead <- function(result, h) {
   h <- pp_integer(h, "Periods ahead", 1L, pp_ahead_max)
@@ -86,6 +91,16 @@ pp_ahead <- function(result, h) {
   # Period t + tau uses factor ((last + tau - 1) mod N) + 1, the same indexing as the historical fit.
   factor <- rule$factors[((rule$last + tau - 1L) %% length(rule$factors)) + 1L]
   data.frame(Ahead = tau, Forecast = if (rule$combine == "additive") base + factor else base * factor)
+}
+
+# 95% prediction interval. Box-Jenkins models give their own. For the other methods the course estimate
+# sigma_e = 1.25 MAD gives forecast +/- 1.96 x 1.25 x MAD, the formula Minitab prints for exponential smoothing.
+pp_interval <- function(result, table) {
+  if ("Lower_95" %in% names(table)) return(table)
+  half <- 1.96 * 1.25 * result$metrics$mad
+  table$Lower_95 <- table$Forecast - half
+  table$Upper_95 <- table$Forecast + half
+  table
 }
 
 pp_ma_fitted <- function(y, n) {
@@ -196,22 +211,39 @@ pp_phases <- function(n, period, start_phase = 1L) {
   ((seq_len(n) + start_phase - 2L) %% period) + 1L
 }
 
-pp_decomposition <- function(y, period, type = "additive", start_phase = 1L) {
+# fill_ends = TRUE follows the book and this year's slides: periods without a centred moving average take the
+# nearest one for an odd season length and the mean of the two nearest for an even one. Every period then has a
+# ratio. The seasonal start of Winters' method keeps the complete moving averages only.
+pp_decomposition <- function(y, period, type = "multiplicative", start_phase = 1L, fill_ends = FALSE) {
   period <- pp_integer(period, "Season length", 2L)
   start_phase <- pp_integer(start_phase, "Starting season", 1L, period)
   if (length(y) < 2L * period) pp_stop(sprintf("Seasonal decomposition requires at least %d observations (two complete cycles).", 2L * period))
   if (!type %in% c("additive", "multiplicative")) pp_stop("Select additive or multiplicative seasonality.")
-  if (type == "multiplicative" && any(y <= 0)) pp_stop("Multiplicative seasonality requires strictly positive observations.")
+  if (type == "multiplicative" && any(y <= 0)) pp_stop("Multiplicative seasonality requires strictly positive observations. Choose Additive for this series.")
   decomposition <- stats::decompose(stats::ts(y, start = c(1L, start_phase), frequency = period), type = type)
   factors <- as.numeric(decomposition$figure)
   if (any(!is.finite(factors)) || (type == "multiplicative" && any(factors <= 0))) {
     pp_stop("The selected data do not provide usable seasonal components.")
   }
-  # decompose() returns its figure in observation order, beginning at the series start.
+  trend <- as.numeric(decomposition$trend)
+  if (fill_ends) {
+    known <- which(is.finite(trend))
+    width <- if (period %% 2L) 1L else 2L
+    trend[seq_len(known[1L] - 1L)] <- mean(trend[utils::head(known, width)])
+    trend[seq.int(max(known) + 1L, length(y))] <- mean(trend[utils::tail(known, width)])
+    phase <- ((seq_along(y) - 1L) %% period) + 1L
+    raw <- as.numeric(tapply(if (type == "additive") y - trend else y / trend, phase, mean))
+    factors <- if (type == "additive") raw - mean(raw) else raw / mean(raw)
+    if (any(!is.finite(factors)) || (type == "multiplicative" && any(factors <= 0))) {
+      pp_stop("The selected data do not provide usable seasonal components.")
+    }
+  }
+  # The factors are in observation order, beginning at the series start.
   component <- rep(factors, length.out = length(y))
   adjusted <- if (type == "additive") y - component else y / component
   list(factors = factors, component = component, adjusted = adjusted,
-       trend = as.numeric(decomposition$trend), remainder = as.numeric(decomposition$random),
+       trend = trend, remainder = if (!fill_ends) as.numeric(decomposition$random) else
+         if (type == "additive") y - trend - component else y / (trend * component),
        period = period, start_phase = start_phase, type = type)
 }
 
@@ -328,7 +360,7 @@ pp_smoothing <- function(y, method = "ses", parameter_mode = "manual",
   if (method == "winters") {
     period <- pp_integer(period, "Season length", 2L)
     start_phase <- pp_integer(start_phase, "Starting season", 1L, period)
-    if (type == "multiplicative" && any(y <= 0)) pp_stop("Multiplicative Winters requires strictly positive observations.")
+    if (type == "multiplicative" && any(y <= 0)) pp_stop("Multiplicative Winters requires strictly positive observations. Choose Additive for this series.")
   } else period <- 1L
   if (is.null(init_count) || !length(init_count) || is.na(init_count)) {
     init_count <- if (method == "winters") 2L * period else if (init_mode == "manual") 0L else 3L
@@ -412,9 +444,9 @@ pp_seasonal_factors <- function(y, period = 4L, start_phase = 1L) {
                          last = length(y) + start_phase - 1L, combine = "multiplicative"))
 }
 
-pp_seasonal_decomposition <- function(y, period = 4L, type = "additive", start_phase = 1L) {
+pp_seasonal_decomposition <- function(y, period = 4L, type = "multiplicative", start_phase = 1L) {
   y <- pp_series(y)
-  decomposition <- pp_decomposition(y, period, type, start_phase)
+  decomposition <- pp_decomposition(y, period, type, start_phase, fill_ends = TRUE)
   regression <- pp_regression(decomposition$adjusted)
   next_base <- regression$level + regression$slope
   next_factor <- decomposition$factors[(length(y) %% period) + 1L]
@@ -433,7 +465,7 @@ pp_seasonal_decomposition <- function(y, period = 4L, type = "additive", start_p
                            decomposition = data.frame(Position = seq_along(y), Actual = y,
                              Trend = decomposition$trend, Seasonal = decomposition$component,
                              Adjusted = decomposition$adjusted, Remainder = decomposition$remainder)),
-            warnings = c(regression$note, "Centered moving averages have unavailable trend values at the ends. Seasonal factors use the fitted sample; the displayed historical fit is not a real-time forecast test."),
+            warnings = c(regression$note, "The moving average does not reach the first and last periods. They take the nearest average (odd season length) or the mean of the two nearest (even). Seasonal factors use the fitted sample; the displayed historical fit is not a real-time forecast test."),
             ahead = list(type = "seasonal", level = regression$level, slope = regression$slope,
                          factors = decomposition$factors, last = length(y), combine = type))
 }
@@ -659,9 +691,9 @@ pp_fit_method <- function(method, y, value) {
     ses = , holt = , winters = pp_smoothing(y, method, value("parameter_mode", "manual"),
       value("alpha", 0.2), value("beta", 0.1), value("gamma", 0.1), value("init_mode", "regression"),
       value("init_count"), value("init_level", NA_real_), value("init_slope", NA_real_),
-      value("period", 1L), value("type", "additive"), value("start_phase", 1L)),
+      value("period", 1L), value("type", "multiplicative"), value("start_phase", 1L)),
     seasonal_factors = pp_seasonal_factors(y, value("period", 4L), value("start_phase", 1L)),
-    decomposition = pp_seasonal_decomposition(y, value("period", 4L), value("type", "additive"), value("start_phase", 1L)),
+    decomposition = pp_seasonal_decomposition(y, value("period", 4L), value("type", "multiplicative"), value("start_phase", 1L)),
     ar = , ma = , arma = , arima = , auto_arima = pp_box_jenkins(y, method,
       value("p", 1L), value("d", 1L), value("q", 1L), value("include_constant", TRUE),
       value("period", 1L), value("start_phase", 1L), value("seasonal_search", FALSE),

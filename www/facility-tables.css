@@ -47,3 +47,23 @@
   white-space: pre;
 }
 .facility-editor [hidden] { display: none; }
+.facility-editor-grid .facility-end {
+  width: 30px;
+  text-align: center;
+  background: #fff;
+}
+.facility-column { position: sticky; }
+.facility-column input { padding-right: 26px; }
+.facility-column .facility-remove { position: absolute; right: 1px; top: 50%; transform: translateY(-50%); }
+.facility-remove {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #6b7886;
+  font-size: 18px;
+  line-height: 1;
+}
+.facility-remove:hover, .facility-remove:focus-visible { background: #f8e3e1; color: #a12b24; }

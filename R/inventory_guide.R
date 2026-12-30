@@ -8,7 +8,7 @@ inv_guide_steps <- list(
   list(id = "units", title = "Same demand, new unit",
     hint = "Set 'Demand is given per' to Working day and Demand to 4. Q stays 100 and R stays 253."),
   list(id = "epq_break", title = "Break the EPQ on purpose",
-    hint = "Open 'Production lot size (EPQ)' and set P to 900. A warning must replace the result."),
+    hint = "Open 'Production lot (EPQ)' and set P to 900. A warning must replace the result."),
   list(id = "epq_fix", title = "Repair it",
     hint = "Set P back to 2000. The lot size comes back as 142 and the peak stock as 71."),
   list(id = "discount_break", title = "Scramble the price breaks",

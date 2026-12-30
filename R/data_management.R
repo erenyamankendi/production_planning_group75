@@ -276,8 +276,8 @@ pp_index <- function(values, n, unit = "period", ahead = 1L) {
   }
   if (n >= 2L) {
     gap <- which(abs(diff(index) - step) > max(1e-8, abs(step) * 1e-7))
-    if (length(gap)) pp_stop(sprintf(paste("Missing or irregular periods were found: row %d is %s, but %s was expected after %s.",
-                                           "Correct the period sequence; observations will not be silently skipped or filled."),
+    if (length(gap)) pp_stop(sprintf(paste("The periods are irregular or one is missing: row %d is %s, but %s was expected after %s.",
+                                           "Correct the row or add the missing period."),
                                      gap[1] + 1L, labels[gap[1] + 1L], label_of(index[gap[1]] + step), labels[gap[1]]))
   }
   future <- label_of(tail(index, 1L) + step * seq_len(ahead))
@@ -325,60 +325,72 @@ pp_guess_time_unit <- function(values) {
   if (days < 0.5) "hour" else if (days < 4) "day" else if (days < 15) "week" else if (days < 60) "month" else if (days < 200) "quarter" else "year"
 }
 
-data_management_ui <- function(id) {
+# The Data source box of Forecasting: the series and period columns, and the table itself behind "Check or edit data".
+# shared = FALSE adds an upload of its own, for use without the shared files.
+data_management_ui <- function(id, shared = FALSE) {
   ns <- shiny::NS(id)
-  shiny::sidebarLayout(
-    shiny::sidebarPanel(class = "pp-data-sidebar",
-      shiny::h4(class = "pp-side-title", "1. Load data"),
-      shiny::fileInput(ns("file"), "Excel (.xlsx) or CSV file", accept = c(".xlsx", ".csv"),
-                       placeholder = "No file selected"),
+  shiny::div(class = "pp-source-data",
+    if (!shared) shiny::fileInput(ns("file"), "Excel (.xlsx) or CSV file", accept = c(".xlsx", ".csv"), placeholder = "No file selected"),
+    shiny::div(class = "pp-source-columns",
       shiny::uiOutput(ns("excel_sheet_ui")),
-      shiny::conditionalPanel("output.file_kind != 'xlsx'", ns = ns,
-        shiny::tags$details(class = "pp-details", shiny::tags$summary("CSV import settings"),
-          shiny::selectInput(ns("separator"), "CSV separator", c("Detect automatically" = "auto", "Comma" = ",", "Semicolon" = ";", "Tab" = "tab")),
-          shiny::selectInput(ns("decimal"), "CSV decimal mark", c("Detect automatically" = "auto", "Point (.)" = ".", "Comma (,)" = ",")))),
-      shiny::h4(class = "pp-side-title", "2. Choose the series"),
-      shiny::selectInput(ns("target"), "Target series (numeric)", choices = "Demand"),
+      shiny::selectInput(ns("target"), "Series to forecast", choices = "Demand"),
       shiny::selectInput(ns("period_column"), "Period column",
         choices = c("Use row order" = "", "Period"), selected = "Period", selectize = FALSE),
       shiny::conditionalPanel("output.period_is_date == 'yes'", ns = ns,
         shiny::selectInput(ns("time_unit"), "Calendar interval",
-          c("Numeric periods / row order" = "period", "Hourly" = "hour", "Daily" = "day", "Weekly" = "week", "Monthly" = "month", "Quarterly" = "quarter", "Yearly" = "year"))),
-      shiny::h4(class = "pp-side-title", "3. Edit rows"),
+          c("Numeric periods / row order" = "period", "Hourly" = "hour", "Daily" = "day", "Weekly" = "week", "Monthly" = "month", "Quarterly" = "quarter", "Yearly" = "year")))),
+    shiny::uiOutput(ns("status")),
+    shiny::tagAppendAttributes(id = ns("editor"), pp_more("Check or edit data", open = TRUE,
+      shiny::uiOutput(ns("summary")),
       shiny::div(class = "pp-row-actions",
         shiny::actionButton(ns("add_row"), "Add row", icon = shiny::icon("plus"), class = "btn-sm"),
         shiny::actionButton(ns("sort_rows"), "Sort by period", icon = shiny::icon("sort"), class = "btn-sm"),
-        shiny::actionButton(ns("delete_rows"), "Delete selected", icon = shiny::icon("trash"), class = "btn-sm pp-btn-danger")),
-      shiny::p(class = "help-block pp-help", "Double-click a cell to edit. Empty target cells must be completed before forecasting.")
-    ),
-    shiny::mainPanel(class = "pp-data-main", shiny::h3("Data Management"),
-                     pp_presentation_hint("Start here", "Load a table with one row per period (for example Period | Demand), then choose the series to forecast. Use Sort by period if the rows are out of order."),
-                     shiny::uiOutput(ns("status")),
-                     shiny::uiOutput(ns("summary")),
-                     DT::DTOutput(ns("table")))
+        shiny::actionButton(ns("delete_rows"), "Delete selected", icon = shiny::icon("trash"), class = "btn-sm pp-btn-danger"),
+        pp_help("Double-click a cell to edit it. Edits are used in Forecasting only, and the uploaded file does not change.",
+          "Every row needs a demand value. Use Sort by period if the rows are out of order.")),
+      DT::DTOutput(ns("table")),
+      shiny::conditionalPanel("output.file_kind == 'csv'", ns = ns, pp_more("CSV import settings",
+        shiny::div(class = "pp-source-columns",
+          shiny::selectInput(ns("separator"), "CSV separator", c("Detect automatically" = "auto", "Comma" = ",", "Semicolon" = ";", "Tab" = "tab")),
+          shiny::selectInput(ns("decimal"), "CSV decimal mark", c("Detect automatically" = "auto", "Point (.)" = ".", "Comma (,)" = ",")))))))
   )
 }
 
-data_management_server <- function(id) {
+data_management_server <- function(id, library = NULL, reset = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     rv <- shiny::reactiveValues(data = data.frame(Period = numeric(), Demand = numeric()),
                                 revision = 0L, uploads = 0L, import_error = NULL, source = NULL, pending_delete = integer(),
                                 pending_delete_revision = NA_integer_)
+    source_file <- pp_source_server(input, session, library, "forecasting", empty = "Enter rows manually")
+    file_sheets <- shiny::reactive({
+      file <- source_file()
+      if (is.null(file) || tolower(tools::file_ext(file$name)) != "xlsx") return(character())
+      tryCatch(readxl::excel_sheets(file$datapath), error = function(e) character())
+    })
+    file_sheet <- shiny::reactive({
+      sheets <- file_sheets()
+      if (length(input$sheet) == 1L && input$sheet %in% sheets) input$sheet else if (length(sheets)) sheets[1L] else NULL
+    })
     upload_key <- shiny::reactive({
-      if (is.null(input$file)) return(NULL)
-      file <- input$file
+      file <- source_file()
+      if (is.null(file)) return(NULL)
       if (tolower(tools::file_ext(file$name)) == "xlsx") {
-        list(file$datapath, input$sheet)
+        list(file$datapath, file_sheet())
       } else list(file$datapath, input$separator, input$decimal)
     })
+    # Edited rows of every file, so switching between files does not lose them.
+    edited <- list()
+    current_key <- "manual"
+    keep_edits <- function() if (!is.null(current_key)) edited[[current_key]] <<- list(data = rv$data, source = rv$source)
     output$excel_sheet_ui <- shiny::renderUI({
-      if (is.null(input$file) || tolower(tools::file_ext(input$file$name)) != "xlsx") return(NULL)
-      sheets <- tryCatch(readxl::excel_sheets(input$file$datapath), error = function(e) character())
+      file <- source_file()
+      if (is.null(file) || tolower(tools::file_ext(file$name)) != "xlsx") return(NULL)
+      sheets <- file_sheets()
       if (!length(sheets)) return(shiny::p("Excel worksheets could not be read."))
-      shiny::selectInput(session$ns("sheet"), "Excel worksheet", choices = sheets)
+      shiny::selectInput(session$ns("sheet"), "Excel worksheet", choices = sheets, selected = shiny::isolate(file_sheet()))
     })
     output$file_kind <- shiny::renderText({
-      if (is.null(input$file)) "none" else tolower(tools::file_ext(input$file$name))
+      if (is.null(source_file())) "none" else tolower(tools::file_ext(source_file()$name))
     })
     output$period_is_date <- shiny::renderText({
       period <- input$period_column
@@ -405,19 +417,29 @@ data_management_server <- function(id) {
       }
       shiny::updateSelectInput(session, "target", choices = candidates, selected = selected)
     }
-    shiny::observeEvent(upload_key(), {
-      shiny::req(input$file)
-      if (tolower(tools::file_ext(input$file$name)) == "xlsx") shiny::req(input$sheet)
-      result <- tryCatch(pp_read_dataset(input$file$datapath, input$file$name,
-                         input$sheet, input$separator, input$decimal), error = identity)
+    # The table opens by itself for manual entry and closes once a file supplies the rows.
+    show_editor <- function(open) session$sendCustomMessage("pp-open", list(id = session$ns("editor"), open = open))
+    resets <- 0L
+    reset_count <- shiny::reactive(if (is.function(reset)) reset() else 0L)
+    shiny::observeEvent({ reset_count(); upload_key() }, {
+      file <- source_file()
+      if (reset_count() == resets) keep_edits()
+      else { resets <<- reset_count(); edited <<- list() }
+      key <- if (is.null(file)) "manual" else paste(unlist(upload_key()), collapse = "|")
+      known <- if (is.null(library)) NULL else edited[[key]]
+      result <- if (!is.null(known)) known$data
+        else if (is.null(file)) data.frame(Period = numeric(), Demand = numeric())
+        else tryCatch(pp_read_dataset(file$datapath, file$name,
+                                      file_sheet(), input$separator, input$decimal), error = identity)
+      current_key <<- if (inherits(result, "error")) NULL else key
       if (inherits(result, "error")) {
         rv$import_error <- paste("Import failed:", conditionMessage(result), "The previous table is retained; forecasting is blocked until a valid file is loaded.")
       } else {
         rv$data <- result
         rv$uploads <- rv$uploads + 1L
         rv$import_error <- NULL
-        rv$source <- list(name = input$file$name,
-                          sheet = if (tolower(tools::file_ext(input$file$name)) == "xlsx") input$sheet else NULL,
+        rv$source <- if (!is.null(known)) known$source else if (!is.null(file)) list(name = file$name,
+                          sheet = if (tolower(tools::file_ext(file$name)) == "xlsx") file_sheet() else NULL,
                           header_row = attr(result, "pp_header_row"),
                           note_rows = attr(result, "pp_note_rows"),
                           decimal = attr(result, "pp_decimal"),
@@ -439,7 +461,8 @@ data_management_server <- function(id) {
         sync_time_unit(result, period, new_upload = TRUE)
       }
       rv$revision <- rv$revision + 1L
-    }, ignoreNULL = TRUE)
+      show_editor(is.null(file))
+    }, ignoreNULL = is.null(library), ignoreInit = !is.null(library))
     shiny::observeEvent(input$period_column, {
       update_target(rv$data, input$period_column, input$target)
       sync_time_unit(rv$data, input$period_column)
@@ -448,7 +471,7 @@ data_management_server <- function(id) {
       DT::datatable(rv$data, rownames = FALSE, editable = "cell", selection = "multiple",
                     class = "compact stripe hover pp-data-table",
                     options = list(pageLength = 12L, scrollX = TRUE, dom = "tip", order = list(),
-                                   language = list(emptyTable = "No rows yet. Upload a file or use Add row.")))
+                                   language = list(emptyTable = "No rows yet. Choose a file or use Add row.")))
     }, server = FALSE)
     shiny::observeEvent(input$table_cell_edit, {
       info <- input$table_cell_edit
@@ -524,6 +547,9 @@ data_management_server <- function(id) {
       if (is.null(input$period_column) || !nzchar(input$period_column)) {
         shiny::showNotification("Select a period column before sorting.", type = "message"); return()
       }
+      if (inherits(tryCatch(bundle(), error = identity), "error") && !tolower(trimws(input$period_column)) %in% pp_period_names) {
+        shiny::showNotification("Check the Period column first. Sorting by another column would mix up the order of the data.", type = "warning"); return()
+      }
       keys <- rv$data[[input$period_column]]
       dates <- pp_text_dates(keys)
       if (!is.null(dates)) keys <- dates
@@ -537,16 +563,22 @@ data_management_server <- function(id) {
     })
     bundle <- shiny::reactive({
       if (!is.null(rv$import_error)) pp_stop(rv$import_error)
-      if (!nrow(rv$data)) pp_stop("Upload a dataset or add rows in Data Management.")
+      if (!nrow(rv$data)) pp_stop("Choose a file, or add rows under Check or edit data.")
       if (is.null(input$target) || !input$target %in% names(rv$data) || !is.numeric(rv$data[[input$target]])) {
         comma <- names(rv$data)[vapply(rv$data, pp_comma_numbers, logical(1))]
-        pp_stop(paste0("Select a numeric target series in Data Management.", if (length(comma)) sprintf(paste(
+        pp_stop(paste0("Choose a numeric series to forecast.", if (length(comma)) sprintf(paste(
           " Column %s holds numbers with a decimal comma (such as 10,5); set the CSV decimal mark to",
           "Comma (,) or Detect automatically."), comma[1]) else ""))
       }
       y <- pp_series(rv$data[[input$target]])
       values <- if (is.null(input$period_column) || !nzchar(input$period_column)) NULL else rv$data[[input$period_column]]
-      index <- pp_index(values, length(y), input$time_unit, ahead = pp_ahead_max)
+      index <- tryCatch(pp_index(values, length(y), input$time_unit, ahead = pp_ahead_max), error = function(e) {
+        name <- input$period_column
+        # A column such as Demand chosen by mistake is the usual cause.
+        if (!tolower(trimws(name)) %in% pp_period_names) pp_stop(sprintf(
+          "'%s' is chosen as the Period column, but its values are not regular periods. Choose the column that holds the periods, or Use row order.", name))
+        pp_stop(sprintf("Period column '%s'. %s", name, conditionMessage(e)))
+      })
       list(y = y, name = input$target, labels = index$labels, future = index$future, note = index$note,
            revision = rv$revision, period_column = input$period_column, time_unit = input$time_unit,
            calendar = if (!is.null(values) && pp_is_date_like(values)) input$time_unit else "period",
@@ -561,7 +593,7 @@ data_management_server <- function(id) {
                           shiny::icon(icon), shiny::span(conditionMessage(state))))
       }
       shiny::div(class = "alert alert-success pp-status", role = "status", shiny::icon("circle-check"),
-                 shiny::span(sprintf("%s: %d observations ready for forecasting. %s", state$name, length(state$y), state$note)))
+                 shiny::span(sprintf("%d observations ready. %s", length(state$y), state$note)))
     })
     output$summary <- shiny::renderUI({
       data <- rv$data

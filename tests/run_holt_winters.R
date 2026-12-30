@@ -127,7 +127,7 @@ local({
     near(result$details$states$level, c(10, 12, 14.5, 15.375, 17.46875))
     near(result$details$states$slope, c(2, 2, 2.25, 1.5625, 1.828125))
     near(result$forecast, 19.296875)
-    errors <- c(0, 1, -2.75, 1.0625)
+    errors <- c(0, -1, 2.75, -1.0625) # Course definition: forecast minus actual.
     near(result$errors[-1], errors)
     near(c(result$metrics$mad, result$metrics$mse), c(1.203125, 2.4228515625))
     near(result$metrics$mape, 100 * mean(abs(errors) / y[-1]))

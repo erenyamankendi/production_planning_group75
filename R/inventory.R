@@ -2,7 +2,6 @@
 # all-units quantity discount and the single-period newsvendor model.
 # Calculations live in inventory_core.R; this file reads inputs and formats results.
 
-inv_side_title <- function(text) shiny::tags$div(class = "pp-side-title", text)
 
 inv_download_ui <- function(ns, prefix) shiny::uiOutput(ns(paste0(prefix, "_download_ui")))
 
@@ -16,108 +15,96 @@ inventory_ui <- function(id) {
   manual_only <- function(field, ...) shiny::conditionalPanel(
     sprintf("(output.supplied || '').indexOf('|%s|') < 0", field), ns = ns, ...)
 
-  sidebar <- shiny::column(3, class = "pp-data-sidebar",
-    inv_side_title("Item data"),
-    shiny::fileInput(ns("file"), "Upload item list (Excel or CSV)", accept = c(".xlsx", ".csv")),
-    shiny::uiOutput(ns("worksheet_ui")),
-    shiny::uiOutput(ns("mapping_ui")),
-    shiny::uiOutput(ns("file_status")),
-    shiny::downloadLink(ns("template"), "Download an item list template (CSV)"),
-    inv_side_title("Time units"),
-    shiny::selectInput(ns("demand_unit"), "Demand is given per", inv_time_units, "year"),
-    shiny::selectInput(ns("lead_unit"), "Lead time is given in", inv_time_units, "day"),
-    shiny::numericInput(ns("working_days"), "Working days per year", 250, min = 1),
-    shiny::selectInput(ns("display_unit"), "Show cycle times in", inv_time_units, "day"),
-    shiny::helpText("All values are converted to years before any calculation: 1 year = 52 weeks = 12 months = the working days above."),
-    inv_side_title("Single item (EOQ, EPQ, discount)"),
-    shiny::radioButtons(ns("item_source"), NULL,
-      c("Manual input" = "manual", "Item from the uploaded list" = "file")),
-    shiny::conditionalPanel("input.item_source === 'file'", ns = ns, shiny::uiOutput(ns("item_picker")),
-      shiny::helpText("Values that the file gives for this item are used as they are, so their boxes are hidden. The boxes below fill in what the file does not give.")),
-    manual_only("demand", shiny::numericInput(ns("demand"), "Demand (lambda)", 1000, min = 0)),
-    manual_only("unit_cost", shiny::numericInput(ns("unit_cost"), "Unit cost c", 10, min = 0)),
-    manual_only("order_cost", shiny::numericInput(ns("order_cost"), "Ordering / setup cost S per order", 10, min = 0)),
-    manual_only("holding", shiny::tagList(
-      shiny::radioButtons(ns("holding_mode"), "Holding cost",
-        c("Interest rate I x unit cost c" = "rate", "Enter h directly" = "direct"), inline = FALSE),
-      shiny::conditionalPanel("input.holding_mode === 'rate'", ns = ns,
-        shiny::numericInput(ns("holding_rate"), "Annual holding rate I (%)", 20, min = 0)),
-      shiny::conditionalPanel("input.holding_mode === 'direct'", ns = ns,
-        shiny::numericInput(ns("holding"), "Holding cost h per unit per year", 2, min = 0)))),
-    manual_only("lead_time", shiny::numericInput(ns("lead_time"), "Lead time (tau)", 63.2, min = 0)),
-    shiny::tags$h5("Values used in the calculation"),
+  show_in <- function(condition, ...) shiny::conditionalPanel(condition, ns = ns, ...)
+  panel <- function(...) shiny::div(class = "pp-panel", ...)
+  grid <- function(...) shiny::div(class = "pp-grid", ...)
+  single_item <- "['eoq', 'epq', 'discount'].indexOf(input.method) >= 0"
+
+  source <- show_in("input.method !== 'newsvendor'", shiny::div(class = "pp-panel pp-source-bar",
+    shiny::selectInput(ns("library_file"), "Data source", c("Enter values manually" = ""), selectize = FALSE),
+    pp_more("Add another file", shiny::fileInput(ns("file"), NULL, accept = c(".xlsx", ".csv"))),
+    shiny::div(class = "pp-source-end", shiny::downloadLink(ns("template"), "Download a template (CSV)"),
+      pp_help("An item list has one row per item with its code, demand and unit cost.",
+        "S, h, production rate and lead time can be added per item. The boxes on the page fill in what the file does not give.")),
+    shiny::div(class = "pp-source-data", shiny::uiOutput(ns("worksheet_ui")), shiny::uiOutput(ns("file_status")),
+      show_in("output.has_items === 'yes'", pp_more("Which columns should the app read?", shiny::uiOutput(ns("mapping_ui"))),
+        pp_edit_ui(ns, "edit", "Inventory Planning")))))
+
+  item <- show_in(single_item, panel(shiny::h4("Item"),
+    shiny::radioButtons(ns("item_source"), NULL, inline = TRUE, c("Enter values" = "manual", "Item from the file" = "file")),
+    show_in("input.item_source === 'file'", shiny::uiOutput(ns("item_picker"))),
+    grid(
+      manual_only("demand", shiny::numericInput(ns("demand"), "Demand (lambda)", 1000, min = 0)),
+      manual_only("unit_cost", shiny::numericInput(ns("unit_cost"), "Unit cost c", 10, min = 0)),
+      manual_only("order_cost", shiny::numericInput(ns("order_cost"), "Ordering / setup cost S per order", 10, min = 0)),
+      manual_only("lead_time", show_in("input.method === 'eoq'", shiny::numericInput(ns("lead_time"), "Lead time (tau)", 63.2, min = 0))),
+      manual_only("production", show_in("input.method === 'epq'", shiny::numericInput(ns("production"), "Production rate P (above the demand)", 2000, min = 0)))),
+    shiny::uiOutput(ns("forecast_note")),
+    manual_only("holding", shiny::div(class = "pp-grid",
+      shiny::radioButtons(ns("holding_mode"), "Holding cost", c("Interest rate I x unit cost c" = "rate", "Enter h directly" = "direct")),
+      show_in("input.holding_mode === 'rate'", shiny::numericInput(ns("holding_rate"), "Annual holding rate I (%)", 20, min = 0)),
+      show_in("input.holding_mode === 'direct'", shiny::numericInput(ns("holding"), "Holding cost h per unit per year", 2, min = 0)))),
     shiny::uiOutput(ns("inputs_status")),
-    shiny::uiOutput(ns("inputs_used")))
+    pp_more("Values used in the calculation", shiny::uiOutput(ns("inputs_used")))))
 
-  result_block <- function(prefix, plot_alt_height = "380px") shiny::tagList(
+  units <- show_in("input.method !== 'newsvendor'", panel(shiny::h4("Time units",
+      pp_help("All values are converted to years before any calculation: 1 year = 52 weeks = 12 months = the working days here.")),
+    grid(
+      shiny::selectInput(ns("demand_unit"), "Demand is given per", inv_time_units, "year"),
+      show_in("input.method === 'eoq'", shiny::selectInput(ns("lead_unit"), "Lead time is given in", inv_time_units, "day")),
+      show_in("input.method === 'epq'", shiny::selectInput(ns("production_unit"), "Production rate is given per", inv_time_units, "year")),
+      shiny::numericInput(ns("working_days"), "Working days per year", 250, min = 1),
+      show_in("input.method !== 'abc'", shiny::selectInput(ns("display_unit"), "Show times in", inv_time_units, "day")))))
+
+  result <- function(prefix, chart, height = "340px") panel(
     shiny::uiOutput(ns(paste0(prefix, "_summary"))),
-    shiny::fluidRow(
-      shiny::column(5, shiny::h4("Results"), DT::DTOutput(ns(paste0(prefix, "_table"))), inv_download_ui(ns, prefix)),
-      shiny::column(7, shiny::h4("Inventory level over time"), shiny::plotOutput(ns(paste0(prefix, "_plot")), height = plot_alt_height))))
+    shiny::h4(chart), pp_chart_ui(ns, paste0(prefix, "_plot"), height),
+    pp_more("Details of the policy", open = TRUE, shiny::div(class = "pp-narrow", DT::DTOutput(ns(paste0(prefix, "_table")))), inv_download_ui(ns, prefix)))
 
-  methods <- shiny::tabsetPanel(id = ns("method"),
-    shiny::tabPanel("ABC analysis", value = "abc", shiny::br(),
-      shiny::fluidRow(
-        shiny::column(4,
-          shiny::radioButtons(ns("abc_source"), "Item list",
-            c("Table below" = "table", "Uploaded item list" = "file")),
-          shiny::conditionalPanel("input.abc_source !== 'file'", ns = ns,
-            facility_table_input(ns("abc_table"), "Items (code, demand, unit cost)", abc_example,
-              help = "Demand uses the time unit chosen on the left and is converted to annual demand.")),
-          shiny::conditionalPanel("input.abc_source === 'file'", ns = ns,
-            shiny::helpText("The items come from the uploaded list and the column choices on the left. Demand uses the time unit chosen there and is converted to annual demand.")),
-          shiny::numericInput(ns("a_limit"), "Class A limit (% of $ volume)", 80, min = 0, max = 100),
-          shiny::numericInput(ns("b_limit"), "Class B limit (% of $ volume)", 95, min = 0, max = 100),
-          shiny::helpText("An item is placed in a class when its cumulative share, including itself, is at or below the limit.")),
-        shiny::column(8, shiny::uiOutput(ns("abc_summary")), DT::DTOutput(ns("abc_result")), inv_download_ui(ns, "abc"),
-          shiny::h4("Pareto chart"), shiny::plotOutput(ns("abc_plot"), height = "330px")))),
-    shiny::tabPanel("EOQ and reorder point", value = "eoq", shiny::br(),
-      result_block("eoq"),
-      shiny::uiOutput(ns("eoq_all_ui"))),
-    shiny::tabPanel("Production lot size (EPQ)", value = "epq", shiny::br(),
-      shiny::fluidRow(
-        shiny::column(4, manual_only("production", shiny::numericInput(ns("production"), "Production rate P", 2000, min = 0)),
-          shiny::conditionalPanel("(output.supplied || '').indexOf('|production|') >= 0", ns = ns,
-            shiny::helpText("The production rate P of this item comes from the uploaded list."))),
-        shiny::column(4, shiny::selectInput(ns("production_unit"), "Production rate is given per", inv_time_units, "year")),
-        shiny::column(4, shiny::helpText("The setup cost is the ordering / setup cost S on the left. Production must be faster than demand (P > lambda)."))),
-      result_block("epq")),
-    shiny::tabPanel("Quantity discount", value = "discount", shiny::br(),
-      shiny::fluidRow(
-        shiny::column(4,
-          facility_table_input(ns("breaks"), "All-units price breaks", breaks_example,
-            help = "One row per price range: the smallest order quantity for the price and the unit price. Add any number of rows in increasing quantity order."),
-          shiny::helpText("Demand, S and the holding cost come from the left. With I x c, each price has its own holding cost.")),
-        shiny::column(8, shiny::uiOutput(ns("discount_summary")), DT::DTOutput(ns("discount_table")),
-          inv_download_ui(ns, "discount"),
-          shiny::h4("Annual cost curves of all prices"), shiny::plotOutput(ns("discount_plot"), height = "340px")))),
-    shiny::tabPanel("Newsvendor (single period)", value = "newsvendor", shiny::br(),
-      shiny::fluidRow(
-        shiny::column(4,
+  shiny::tagList(shiny::h3("Inventory Planning"), source,
+    shiny::tabsetPanel(id = ns("method"),
+      shiny::tabPanel("ABC analysis", value = "abc"), shiny::tabPanel("EOQ and reorder point", value = "eoq"),
+      shiny::tabPanel(shiny::span(title = "Production lot size (EPQ)", "Production lot (EPQ)"), value = "epq"), shiny::tabPanel("Quantity discount", value = "discount"),
+      shiny::tabPanel(shiny::span(title = "Newsvendor (single period)", "Newsvendor"), value = "newsvendor")),
+    show_in("input.method === 'abc'", panel(
+      shiny::radioButtons(ns("abc_source"), "Item list", inline = TRUE, c("Table below" = "table", "Items from the file" = "file")),
+      show_in("input.abc_source !== 'file'",
+        facility_table_input(ns("abc_table"), "Items (code, demand, unit cost)", abc_example)),
+      shiny::div(class = "pp-inline", shiny::numericInput(ns("a_limit"), "Class A limit (% of $ volume)", 80, min = 0, max = 100, width = "240px"),
+        shiny::numericInput(ns("b_limit"), "Class B limit (% of $ volume)", 95, min = 0, max = 100, width = "240px"),
+        pp_help("An item is in a class when its cumulative share, including itself, is at or below the limit.")))),
+    item, units,
+    show_in("input.method === 'abc'", panel(shiny::uiOutput(ns("abc_summary")), DT::DTOutput(ns("abc_result")), inv_download_ui(ns, "abc"),
+      shiny::h4("Pareto chart"), pp_chart_ui(ns, "abc_plot", "340px"))),
+    show_in("input.method === 'eoq'", result("eoq", "Inventory level over time"), shiny::uiOutput(ns("eoq_all_ui"))),
+    show_in("input.method === 'epq'", result("epq", "Inventory level over time")),
+    show_in("input.method === 'discount'",
+      panel(facility_table_input(ns("breaks"), "All-units price breaks", breaks_example,
+        help = "One row per price: the smallest order quantity for it and the unit price, in increasing quantity order.")),
+      panel(shiny::uiOutput(ns("discount_summary")), DT::DTOutput(ns("discount_table")), inv_download_ui(ns, "discount"),
+        shiny::h4("Annual cost curves of all prices"), pp_chart_ui(ns, "discount_plot", "360px"))),
+    show_in("input.method === 'newsvendor'",
+      panel(shiny::h4("Costs and starting stock"), grid(
           shiny::numericInput(ns("nv_cost"), "Unit cost c", 10, min = 0),
           shiny::numericInput(ns("nv_price"), "Selling price p", 16, min = 0),
           shiny::numericInput(ns("nv_salvage"), "Salvage value v", 6, min = 0),
           shiny::numericInput(ns("nv_penalty"), "Penalty per lost customer (optional)", 0, min = 0),
-          shiny::numericInput(ns("nv_start"), "Starting inventory u", 20, min = 0),
-          shiny::radioButtons(ns("nv_dist"), "Demand distribution", c("Normal" = "normal", "Discrete table" = "discrete"), inline = TRUE),
-          shiny::conditionalPanel("input.nv_dist === 'normal'", ns = ns,
-            shiny::numericInput(ns("nv_mean"), "Mean demand", 100, min = 0),
-            shiny::numericInput(ns("nv_sd"), "Standard deviation", 20, min = 0)),
-          shiny::conditionalPanel("input.nv_dist === 'discrete'", ns = ns,
-            shiny::radioButtons(ns("nv_table_source"), NULL, c("Enter the table" = "table", "Upload Excel or CSV" = "file"), inline = TRUE),
-            shiny::conditionalPanel("input.nv_table_source === 'file'", ns = ns,
-              shiny::fileInput(ns("nv_file"), "Demand and probability file", accept = c(".xlsx", ".csv")),
-              shiny::helpText("Use the columns Demand and Probability. Frequencies are accepted and converted to probabilities.")),
-            shiny::conditionalPanel("input.nv_table_source === 'table'", ns = ns,
-              facility_table_input(ns("nv_table"), "Discrete demand", discrete_example))),
-          shiny::helpText("The newsvendor model covers one selling period, so its inputs are separate from the annual item data.")),
-        shiny::column(8, shiny::uiOutput(ns("nv_summary")), DT::DTOutput(ns("nv_table_out")),
-          inv_download_ui(ns, "nv"),
-          shiny::h4("Demand distribution and order target"), shiny::plotOutput(ns("nv_plot"), height = "320px")))))
-
-  shiny::tagList(shiny::h3("Inventory Planning"),
-    pp_presentation_hint("Planner's question", "How much to order, when to order, and what the policy costs. Order quantities and reorder points are rounded up to whole units and the costs are recalculated for the rounded policy."),
-    shiny::fluidRow(sidebar, shiny::column(9, methods)),
+          shiny::numericInput(ns("nv_start"), "Starting inventory u", 20, min = 0)),
+        shiny::radioButtons(ns("nv_dist"), "Demand distribution", c("Normal" = "normal", "Discrete table" = "discrete"), inline = TRUE),
+        show_in("input.nv_dist === 'normal'", grid(
+          shiny::numericInput(ns("nv_mean"), "Mean demand", 100, min = 0),
+          shiny::numericInput(ns("nv_sd"), "Standard deviation", 20, min = 0))),
+        show_in("input.nv_dist === 'discrete'",
+          shiny::radioButtons(ns("nv_table_source"), NULL, c("Enter the table" = "table", "Excel or CSV file" = "file"), inline = TRUE),
+          show_in("input.nv_table_source === 'file'",
+            shiny::div(class = "pp-source-bar pp-flat",
+              shiny::selectInput(ns("nv_library_file"), "Demand and probability file", c("No file selected" = ""), selectize = FALSE),
+              pp_more("Add another file", shiny::fileInput(ns("nv_file"), NULL, accept = c(".xlsx", ".csv")))),
+            shiny::helpText("Use the columns Demand and Probability. Frequencies are converted to probabilities."),
+            show_in("output.has_nv_file === 'yes'", pp_edit_ui(ns, "nv_edit", "Inventory Planning"))),
+          show_in("input.nv_table_source === 'table'", facility_table_input(ns("nv_table"), "Discrete demand", discrete_example)))),
+      panel(shiny::uiOutput(ns("nv_summary")), shiny::h4("Demand distribution and order target"), pp_chart_ui(ns, "nv_plot", "340px"),
+        pp_more("Details of the policy", open = TRUE, shiny::div(class = "pp-narrow", DT::DTOutput(ns("nv_table_out"))), inv_download_ui(ns, "nv")))),
     shiny::uiOutput(ns("guide")))
 }
 
@@ -192,6 +179,28 @@ inv_items_table <- function(raw, mapping) {
   out
 }
 
+# Average of the forecast periods and what the user should know about it. EOQ, EPQ and discount assume a constant demand.
+inv_forecast_demand <- function(sent) {
+  values <- as.numeric(sent$demand)
+  n <- length(values)
+  demand <- round(mean(values), 4)
+  unit <- if (length(sent$calendar) == 1L && sent$calendar %in% c("day", "week", "month", "quarter", "year")) sent$calendar else NA_character_
+  # There is no quarter in the unit list, so a quarter becomes four quarters of a year.
+  quarter <- identical(unit, "quarter")
+  if (quarter) { demand <- round(4 * mean(values), 4); unit <- "year" }
+  name <- function(x) format(round(x, 2), big.mark = ",", trim = TRUE)
+  changing <- grepl("Holt|Winters|Seasonal|Decomposition", sent$method, ignore.case = TRUE)
+  uneven <- diff(range(values)) > 0.01 * max(abs(mean(values)), 1e-9)
+  list(demand = demand, unit = unit,
+    text = sprintf("%s: %s%s.", sent$method, if (n == 1L) paste("forecast of", sent$period[1L]) else
+      sprintf("average of %d periods (%s to %s), %s per period", n, sent$period[1L], sent$period[n], name(mean(values))),
+      if (quarter) ", multiplied by 4 for one year" else ""),
+    warning = if (uneven) sprintf(paste("The forecasts are not constant: they go from %s to %s. These models assume a constant demand,",
+        "so they use the average and can run short in the high periods."), name(min(values)), name(max(values)))
+      else if (n == 1L && changing) "This method follows a trend or a season, but only one period was sent. Send a full cycle so that the average is representative."
+      else "")
+}
+
 `%||%` <- function(a, b) if (is.null(a) || !length(a)) b else a
 
 inv_table_numbers <- function(raw, label, columns) {
@@ -228,7 +237,7 @@ inv_datatable <- function(data, highlight = NULL, page = 25L) {
 
 # Pareto chart. Bars use the left axis (each item's own $ volume); the cumulative line and the class limits
 # use the right axis (0-100 %). Long lists drop the item labels and show the rank instead.
-inv_pareto_plot <- function(result) {
+inv_pareto_plot <- function(result, size = 14) {
   t <- result$table
   n <- nrow(t)
   t$x <- seq_len(n)
@@ -248,7 +257,7 @@ inv_pareto_plot <- function(result) {
     ggplot2::scale_fill_manual(values = c(A = "#2f6690", B = "#81a4cd", C = "#c9d6df"), drop = FALSE) +
     ggplot2::labs(fill = "Class", caption = sprintf("Dashed lines: class limits at %s%% and %s%% on the cumulative axis.",
       inv_fmt(result$a_limit), inv_fmt(result$b_limit))) +
-    ggplot2::theme_minimal(base_size = 14) + ggplot2::theme(legend.position = "bottom",
+    ggplot2::theme_minimal(base_size = size) + ggplot2::theme(legend.position = "bottom",
       axis.text.x = if (!many && n > 12L) ggplot2::element_text(angle = 90, hjust = 1, vjust = 0.5) else ggplot2::element_text())
 }
 
@@ -262,7 +271,7 @@ inv_policy_row <- function(measure, value, unit = "") data.frame(Measure = measu
 
 # ---------------------------------------------------------------- server
 
-inventory_server <- function(id) {
+inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     failed <- function(x) inherits(x, "error")
@@ -272,10 +281,12 @@ inventory_server <- function(id) {
     }
     report <- function(result, sentence, notes = NULL) {
       if (failed(result)) return(shiny::div(class = "alert alert-warning", role = "alert", conditionMessage(result)))
-      shiny::tagList(shiny::p(class = "pp-hint", shiny::tags$strong("Policy"), sentence),
+      shiny::tagList(shiny::div(class = "pp-answer-main pp-lead", sentence),
         lapply(notes, function(note) shiny::p(class = "help-block", note)))
     }
     fmt <- function(x, digits = 4) inv_fmt(x, digits)
+    source_file <- pp_source_server(input, session, library, "inventory", empty = "Enter values manually")
+    nv_source <- pp_source_server(input, session, library, "newsvendor", upload = "nv_file", select = "nv_library_file")
     W <- shiny::reactive(input$working_days)
     display_unit <- shiny::reactive(input$display_unit)
     time_text <- function(years) {
@@ -283,38 +294,61 @@ inventory_server <- function(id) {
       paste(fmt(value, 2), inv_unit_name(display_unit(), plural = !isTRUE(all.equal(value, 1))))
     }
 
+    # ---- demand sent from Forecasting: the average of the sent periods fills the Demand box
+    forecast <- shiny::reactiveVal(NULL)
+    pp_on_reset(reset, function() forecast(NULL))
+    if (is.function(forecast_offer)) shiny::observeEvent(forecast_offer(), {
+      sent <- inv_forecast_demand(forecast_offer())
+      forecast(sent)
+      shiny::updateRadioButtons(session, "item_source", selected = "manual")
+      shiny::updateNumericInput(session, "demand", value = sent$demand)
+      if (!is.na(sent$unit)) shiny::updateSelectInput(session, "demand_unit", selected = sent$unit)
+      if (!isTRUE(input$method %in% c("eoq", "epq", "discount"))) shiny::updateTabsetPanel(session, "method", selected = "eoq")
+    })
+    output$forecast_note <- shiny::renderUI({
+      if (!is.function(forecast_offer) || !identical(input$item_source, "manual")) return(NULL)
+      sent <- forecast()
+      if (is.null(sent)) return(shiny::p(class = "help-block", "Demand can also come from Forecasting. Run a forecast there and choose Send to Inventory Planning.", pp_extra_mark()))
+      if (!isTRUE(all.equal(input$demand, sent$demand))) return(NULL)
+      shiny::tagList(shiny::div(class = "pp-gap", sent$text, pp_extra_mark()),
+        if (is.na(sent$unit)) shiny::div(class = "alert alert-info", "How long is one forecast period? Choose it under Time units, Demand is given per."),
+        if (nzchar(sent$warning)) shiny::div(class = "alert alert-warning", sent$warning))
+    })
+
     # ---- uploaded item list
     worksheets <- shiny::reactive({
-      shiny::req(input$file)
-      if (tolower(tools::file_ext(input$file$name)) != "xlsx") return(character())
-      tryCatch(readxl::excel_sheets(input$file$datapath), error = function(e) character())
+      shiny::req(source_file())
+      if (tolower(tools::file_ext(source_file()$name)) != "xlsx") return(character())
+      tryCatch(readxl::excel_sheets(source_file()$datapath), error = function(e) character())
     })
     output$worksheet_ui <- shiny::renderUI({
       sheets <- worksheets()
       if (length(sheets) > 1L) shiny::selectInput(ns("worksheet"), "Excel worksheet", sheets)
     })
-    raw_items <- shiny::reactive({
-      shiny::req(input$file)
+    file_items <- shiny::reactive({
+      shiny::req(source_file())
       tryCatch({
         sheets <- worksheets()
         sheet <- NULL
-        if (tolower(tools::file_ext(input$file$name)) == "xlsx") {
+        if (tolower(tools::file_ext(source_file()$name)) == "xlsx") {
           if (!length(sheets)) inv_stop("The Excel worksheets could not be read.")
           sheet <- if (!is.null(input$worksheet) && input$worksheet %in% sheets) input$worksheet else sheets[1L]
         }
-        inv_read_items(input$file$datapath, input$file$name, sheet)
+        inv_read_items(source_file()$datapath, source_file()$name, sheet)
       }, error = identity)
     })
-    shiny::observeEvent(input$file, {
+    raw_items <- pp_edit_server(input, output, session, "edit", file_items,
+      shiny::reactive(paste(c(source_file()$datapath, input$worksheet, "none"), collapse = "|")), reset)
+    shiny::observeEvent(source_file(), {
       shiny::updateRadioButtons(session, "abc_source", selected = "file")
       shiny::updateRadioButtons(session, "item_source", selected = "file")
     })
     output$mapping_ui <- shiny::renderUI({
-      raw <- raw_items()
+      raw <- file_items()
       if (failed(raw)) return(NULL)
       guess <- inv_guess_columns(names(raw))
       choices <- c("(not in file)" = "", names(raw))
-      shiny::tags$details(class = "pp-details", open = "open", shiny::tags$summary("File columns"),
+      shiny::div(class = "pp-grid",
         lapply(names(inv_item_fields), function(field) {
           label <- inv_item_fields[[field]]
           if (field %in% c("code", "demand", "unit_cost")) label <- paste(label, "(required)")
@@ -328,12 +362,16 @@ inventory_server <- function(id) {
       if (failed(raw)) return(raw)
       tryCatch(inv_items_table(raw, mapping()), error = identity)
     })
+    output$has_items <- shiny::renderText(if (is.null(source_file()) || failed(file_items())) "no" else "yes")
+    shiny::outputOptions(output, "has_items", suspendWhenHidden = FALSE)
+    # The column boxes give the mapping, so they are kept even while they are folded away.
+    shiny::outputOptions(output, "mapping_ui", suspendWhenHidden = FALSE)
     output$file_status <- shiny::renderUI({
-      if (is.null(input$file)) return(shiny::helpText("Columns: item code, demand and unit cost. Optional: S, h, P and lead time per item."))
+      if (is.null(source_file())) return(NULL)
       data <- items()
       if (failed(data)) return(shiny::div(class = "alert alert-warning", conditionMessage(data)))
-      notes <- attr(raw_items(), "pp_note_rows")
-      shiny::div(class = "pp-chips", shiny::span(class = "pp-chip", input$file$name),
+      notes <- attr(file_items(), "pp_note_rows")
+      shiny::div(class = "pp-chips", shiny::span(class = "pp-chip", source_file()$name),
         shiny::span(class = "pp-chip", sprintf("%d item%s", nrow(data), if (nrow(data) == 1L) "" else "s")),
         if (length(notes)) shiny::span(class = "pp-chip pp-chip-note", sprintf("%d note row%s below the table not imported",
           length(notes), if (length(notes) == 1L) "" else "s")))
@@ -345,7 +383,7 @@ inventory_server <- function(id) {
     })
     output$item_picker <- shiny::renderUI({
       data <- items()
-      if (is.null(input$file)) return(shiny::helpText("Upload an item list first."))
+      if (is.null(source_file())) return(shiny::helpText("Choose a file with an item list under Data source."))
       if (failed(data)) return(NULL)
       shiny::selectInput(ns("item"), "Item", stats::setNames(seq_len(nrow(data)), data$code))
     })
@@ -355,7 +393,7 @@ inventory_server <- function(id) {
       units <- list(demand = input$demand_unit, lead = input$lead_unit)
       row <- NULL
       if (identical(input$item_source, "file")) {
-        if (is.null(input$file)) inv_stop("Upload an item list or switch to manual input.")
+        if (is.null(source_file())) inv_stop("Choose a file with an item list, or choose Enter values.")
         data <- items()
         if (failed(data)) stop(data)
         index <- suppressWarnings(as.integer(input$item))
@@ -419,7 +457,7 @@ inventory_server <- function(id) {
     # ---- ABC
     abc <- shiny::reactive(tryCatch({
       if (identical(input$abc_source, "file")) {
-        if (is.null(input$file)) inv_stop("Upload an item list or use the table.")
+        if (is.null(source_file())) inv_stop("Choose a file with an item list under Data source, or use the table.")
         data <- items()
         if (failed(data)) stop(data)
         codes <- data$code; demand <- data$demand; cost <- data$unit_cost
@@ -431,7 +469,7 @@ inventory_server <- function(id) {
       }
       annual <- inv_rate_per_year(demand, input$demand_unit, W())
       result <- inv_abc(codes, annual, cost, input$a_limit, input$b_limit)
-      result$source <- if (identical(input$abc_source, "file")) input$file$name else "table"
+      result$source <- if (identical(input$abc_source, "file")) source_file()$name else "table"
       result
     }, error = identity))
     abc_table <- shiny::reactive({
@@ -454,8 +492,12 @@ inventory_server <- function(id) {
       table <- inv_datatable(abc_table())
       DT::formatStyle(table, "Class", target = "row", backgroundColor = DT::styleEqual(c("A", "B", "C"), c("#e8f1f8", "#f5f5f5", "#ffffff")))
     }, server = FALSE)
-    output$abc_plot <- shiny::renderPlot(inv_pareto_plot(available(abc())),
-      alt = "Pareto chart: annual dollar volume of each item as bars, the cumulative percentage as a line and the class limits.")
+    pp_chart_server(input, output, session, "abc_plot", "Pareto chart", function(size) inv_pareto_plot(available(abc()), size), function(x, panel) {
+      table <- available(abc())$table
+      i <- min(max(1L, round(x)), nrow(table))
+      list(x = i, lines = c(Item = as.character(table$item[i]), Class = as.character(table$class[i]),
+        "Annual $ volume" = fmt(table$annual_volume[i], 2), "Cumulative share" = paste0(fmt(table$cumulative_percent[i], 2), "%")))
+    })
 
     # ---- EOQ
     eoq <- shiny::reactive(tryCatch({
@@ -503,7 +545,7 @@ inventory_server <- function(id) {
       report(r, if (!failed(r)) eoq_sentence(r), notes)
     })
     output$eoq_table <- DT::renderDT(inv_datatable(eoq_policy()), server = FALSE)
-    output$eoq_plot <- shiny::renderPlot({
+    pp_chart_server(input, output, session, "eoq_plot", "Inventory level over time", function(size) {
       r <- available(eoq())
       path <- inv_eoq_path(r)
       path$time <- inv_years_to_unit(path$time, display_unit(), W())
@@ -514,13 +556,19 @@ inventory_server <- function(id) {
         ggplot2::scale_colour_manual(values = c("On-hand stock" = "#2f6690", "Inventory position (on hand + on order)" = "#b5651d")) +
         ggplot2::scale_linetype_manual(values = c("On-hand stock" = "solid", "Inventory position (on hand + on order)" = "dashed")) +
         ggplot2::labs(x = sprintf("Time (%s)", inv_unit_name(display_unit())), y = "Units", colour = NULL, linetype = NULL) +
-        ggplot2::expand_limits(y = 0) + ggplot2::theme_minimal(base_size = 14) + ggplot2::theme(legend.position = "bottom")
-    }, alt = "On-hand stock and inventory position over three order cycles with the reorder point.")
+        ggplot2::expand_limits(y = 0) + ggplot2::theme_minimal(base_size = size) + ggplot2::theme(legend.position = "bottom")
+    }, function(x, panel) {
+      path <- inv_eoq_path(available(eoq()))
+      path$time <- inv_years_to_unit(path$time, display_unit(), W())
+      x <- min(max(0, x), max(path$time))
+      level <- lapply(split(path, path$series), function(line) fmt(stats::approx(line$time, line$level, x, ties = "ordered", rule = 2)$y, 1))
+      list(x = x, lines = c(stats::setNames(fmt(x, 2), sprintf("Time (%s)", inv_unit_name(display_unit()))), unlist(level)))
+    })
 
     # Policy table for every item in the uploaded list.
     eoq_all <- shiny::reactive({
       data <- items()
-      shiny::req(!is.null(input$file), !failed(data))
+      shiny::req(!is.null(source_file()), !failed(data))
       columns <- c("Annual demand", "Unit cost", "S", "h", "Q*", "Q", "Orders per year", "Time between orders", "R",
         "Orders on the way", "On-hand at reorder", "Annual relevant cost")
       values <- matrix(NA_real_, nrow(data), length(columns), dimnames = list(NULL, columns))
@@ -534,7 +582,7 @@ inventory_server <- function(id) {
           r <- inv_eoq(demand, S, h, data$unit_cost[i], lead)
           row <- c(r$demand, data$unit_cost[i], S, h, r$q_star, r$q, r$orders_per_year,
             inv_years_to_unit(r$cycle_years, display_unit(), W()), r$r, r$on_order, r$on_hand_trigger, r$costs[["relevant"]])
-          if (length(row) != length(columns)) inv_stop("A value needed for this item is missing; check the inputs on the left.")
+          if (length(row) != length(columns)) inv_stop("A value needed for this item is missing; check the values entered above.")
           row
         }, error = function(e) conditionMessage(e))
         if (is.character(outcome)) {
@@ -546,9 +594,9 @@ inventory_server <- function(id) {
     })
     output$eoq_all_ui <- shiny::renderUI({
       data <- items()
-      if (is.null(input$file) || failed(data)) return(NULL)
+      if (is.null(source_file()) || failed(data)) return(NULL)
       shiny::tagList(shiny::h4("Policy table for all items in the uploaded list"),
-        shiny::helpText(sprintf("Missing S, h or lead time values use the inputs on the left. Time between orders is in %s.", inv_unit_name(display_unit()))),
+        shiny::helpText(sprintf("Missing S, h or lead time values use the values entered above. Time between orders is in %s.", inv_unit_name(display_unit()))),
         shiny::uiOutput(ns("eoq_all_problems")),
         DT::DTOutput(ns("eoq_all_table")), shiny::div(style = "margin-top: 6px;",
           shiny::downloadButton(ns("eoq_all_csv"), "Download CSV"),
@@ -607,7 +655,7 @@ inventory_server <- function(id) {
       report(r, sentence, notes)
     })
     output$epq_table <- DT::renderDT(inv_datatable(epq_policy()), server = FALSE)
-    output$epq_plot <- shiny::renderPlot({
+    pp_chart_server(input, output, session, "epq_plot", "Inventory level over time", function(size) {
       r <- available(epq())
       path <- inv_epq_path(r)
       path$time <- inv_years_to_unit(path$time, display_unit(), W())
@@ -615,8 +663,14 @@ inventory_server <- function(id) {
         ggplot2::geom_hline(yintercept = r$max_inventory, linetype = "dotted", colour = "grey40") +
         ggplot2::annotate("text", x = 0, y = r$max_inventory, label = paste("Maximum inventory", fmt(r$max_inventory)), vjust = -0.5, hjust = 0) +
         ggplot2::labs(x = sprintf("Time (%s)", inv_unit_name(display_unit())), y = "On-hand units") +
-        ggplot2::expand_limits(y = 0) + ggplot2::theme_minimal(base_size = 14)
-    }, alt = "Inventory rises during production uptime and falls during downtime over three cycles.")
+        ggplot2::expand_limits(y = 0) + ggplot2::theme_minimal(base_size = size)
+    }, function(x, panel) {
+      path <- inv_epq_path(available(epq()))
+      path$time <- inv_years_to_unit(path$time, display_unit(), W())
+      x <- min(max(0, x), max(path$time))
+      list(x = x, lines = c(stats::setNames(fmt(x, 2), sprintf("Time (%s)", inv_unit_name(display_unit()))),
+        "On-hand units" = fmt(stats::approx(path$time, path$level, x, ties = "ordered", rule = 2)$y, 1)))
+    })
 
     # ---- All-units quantity discount
     discount <- shiny::reactive(tryCatch({
@@ -641,7 +695,7 @@ inventory_server <- function(id) {
         fmt(r$q), fmt(r$price), fmt(r$total, 2), nrow(r$table))
       s <- single()
       notes <- if (!failed(r)) c(
-        if (!failed(s)) sprintf("Prices come from the table, so the unit cost c on the left (%s) is not used on this tab.%s", fmt(s$unit_cost),
+        if (!failed(s)) sprintf("Prices come from the table, so the unit cost c of the item (%s) is not used on this tab.%s", fmt(s$unit_cost),
           if (!any(abs(r$table$unit_price - s$unit_cost) <= 1e-9 * max(1, abs(s$unit_cost))))
             sprintf(" It differs from every price in the table: check that the price breaks belong to %s.",
               if (is.null(s$row)) "this item" else paste("item", s$label)) else ""),
@@ -650,7 +704,7 @@ inventory_server <- function(id) {
       report(r, sentence, notes)
     })
     output$discount_table <- DT::renderDT(inv_datatable(discount_table(), list(column = "Selected", value = "Best")), server = FALSE)
-    output$discount_plot <- shiny::renderPlot({
+    pp_chart_server(input, output, session, "discount_plot", "Annual cost curves", function(size) {
       r <- available(discount())
       curves <- inv_discount_curves(r)
       t <- r$table
@@ -670,8 +724,14 @@ inventory_server <- function(id) {
           caption = "Solid: quantities where the price applies. Dashed: the same cost formula outside the range.\nCircled: selected order quantity.") +
         ggplot2::coord_cartesian(xlim = c(min(t$eoq) * 0.3, max(curves$q)),
           ylim = c(min(curves$total[curves$q >= min(t$eoq) * 0.3]), max(t$total) + 0.5 * (max(t$total) - min(t$total)) + 1)) +
-        ggplot2::theme_minimal(base_size = 14) + ggplot2::theme(legend.position = "bottom")
-    }, alt = "Annual total cost curves for every price with the valid ranges and the selected order quantity.")
+        ggplot2::theme_minimal(base_size = size) + ggplot2::theme(legend.position = "bottom")
+    }, function(x, panel) {
+      curves <- inv_discount_curves(available(discount()))
+      x <- max(min(curves$q), min(round(x), max(curves$q)))
+      cost <- lapply(split(curves, factor(curves$price, levels = unique(curves$price))), function(line) paste0(
+        fmt(stats::approx(line$q, line$total, x, rule = 2)$y, 2), if (!line$valid[which.min(abs(line$q - x))]) " (price not valid here)"))
+      list(x = x, lines = c("Order quantity" = fmt(x), unlist(cost)))
+    })
     discount_policy <- shiny::reactive({
       r <- available(discount())
       rbind(inv_policy_row("Selected order quantity", r$q, "units"),
@@ -682,10 +742,19 @@ inventory_server <- function(id) {
     })
 
     # ---- Newsvendor
+    nv_file_data <- shiny::reactive({
+      if (is.null(nv_source())) return(NULL)
+      tryCatch(inv_read_items(nv_source()$datapath, nv_source()$name,
+        if (tolower(tools::file_ext(nv_source()$name)) == "xlsx") readxl::excel_sheets(nv_source()$datapath)[1] else NULL), error = identity)
+    })
+    nv_raw <- pp_edit_server(input, output, session, "nv_edit", nv_file_data,
+      shiny::reactive(paste(c(nv_source()$datapath, "none"), collapse = "|")), reset)
+    output$has_nv_file <- shiny::renderText(if (is.data.frame(nv_file_data())) "yes" else "no")
+    shiny::outputOptions(output, "has_nv_file", suspendWhenHidden = FALSE)
     nv_file_table <- shiny::reactive({
-      shiny::req(input$nv_file)
-      raw <- inv_read_items(input$nv_file$datapath, input$nv_file$name,
-        if (tolower(tools::file_ext(input$nv_file$name)) == "xlsx") readxl::excel_sheets(input$nv_file$datapath)[1] else NULL)
+      shiny::req(nv_source())
+      raw <- nv_raw()
+      if (failed(raw)) stop(raw)
       key <- tolower(names(raw))
       d_col <- which(grepl("demand", key))[1]
       p_col <- which(grepl("prob", key))[1]
@@ -704,7 +773,7 @@ inventory_server <- function(id) {
     newsvendor <- shiny::reactive(tryCatch({
       distribution <- if (identical(input$nv_dist, "discrete")) {
         table <- if (identical(input$nv_table_source, "file")) {
-          if (is.null(input$nv_file)) inv_stop("Upload a demand and probability file or enter the table.")
+          if (is.null(nv_source())) inv_stop("Upload a demand and probability file or enter the table.")
           nv_file_table()
         } else {
           raw <- inv_table_numbers(input$nv_table, "Discrete demand", c("demand", "probability"))
@@ -746,7 +815,7 @@ inventory_server <- function(id) {
       report(r, sentence, notes)
     })
     output$nv_table_out <- DT::renderDT(inv_datatable(nv_policy()), server = FALSE)
-    output$nv_plot <- shiny::renderPlot({
+    pp_chart_server(input, output, session, "nv_plot", "Demand distribution", function(size) {
       r <- available(newsvendor())
       if (r$distribution == "normal" && r$sd > 0) {
         x <- seq(max(0, r$mean - 4 * r$sd), r$mean + 4 * r$sd, length.out = 300)
@@ -758,7 +827,7 @@ inventory_server <- function(id) {
           ggplot2::annotate("text", x = r$target, y = max(density$y), label = paste("Target", fmt(r$target)), hjust = -0.1, colour = "#b5651d") +
           ggplot2::labs(x = "Demand in the period (units)", y = "Probability density",
             caption = sprintf("Shaded area = P(demand <= target) >= critical ratio %s. Dotted line: starting inventory.", fmt(r$critical_ratio))) +
-          ggplot2::theme_minimal(base_size = 14)
+          ggplot2::theme_minimal(base_size = size)
       } else {
         table <- if (!is.null(r$table)) r$table else data.frame(demand = r$mean, probability = 1, cumulative = 1, target = TRUE)
         ggplot2::ggplot(table, ggplot2::aes(demand, probability)) +
@@ -769,9 +838,18 @@ inventory_server <- function(id) {
           ggplot2::scale_fill_manual(values = c(`TRUE` = "#b5651d", `FALSE` = "#81a4cd"), labels = c(`TRUE` = "Target", `FALSE` = "Other demand values")) +
           ggplot2::labs(x = "Demand in the period (units)", y = "Probability", fill = NULL,
             caption = sprintf("Dashed line: critical ratio %s. Line with points: cumulative probability.", fmt(r$critical_ratio))) +
-          ggplot2::theme_minimal(base_size = 14) + ggplot2::theme(legend.position = "bottom")
+          ggplot2::theme_minimal(base_size = size) + ggplot2::theme(legend.position = "bottom")
       }
-    }, alt = "Demand distribution with the critical ratio and the target stock level.")
+    }, function(x, panel) {
+      r <- available(newsvendor())
+      if (r$distribution == "normal" && r$sd > 0) {
+        x <- max(0, x)
+        return(list(x = x, lines = c(Demand = fmt(x, 1), "P(demand <= this)" = fmt(stats::pnorm(x, r$mean, r$sd), 4))))
+      }
+      shiny::req(r$table)
+      row <- r$table[which.min(abs(r$table$demand - x)), ]
+      list(x = row$demand, lines = c(Demand = fmt(row$demand), Probability = fmt(row$probability), Cumulative = fmt(row$cumulative)))
+    })
 
     # ---- downloads: only offered while the current inputs give a valid result
     with_item <- function(table, item, method) cbind(Item = item, Method = method, table, stringsAsFactors = FALSE)

@@ -22,20 +22,17 @@ learning_curve <- function(first_time, rate, unit = 10, units = 50) {
 
 learning_ui <- function(id) {
   ns <- shiny::NS(id)
-  shiny::sidebarLayout(
-    shiny::sidebarPanel(
-      shiny::numericInput(ns("first_time"), "Time for the first unit (a)", 100, min = 0),
-      shiny::sliderInput(ns("rate"), "Learning rate (L)", 0.6, 0.99, 0.8, step = 0.01),
-      shiny::numericInput(ns("unit"), "Unit to evaluate (u)", 10, min = 1, step = 1),
-      shiny::numericInput(ns("units"), "Units to plot", 50, min = 2, step = 1),
-      shiny::p(class = "help-block", "Enter the first-unit time in any unit, such as labor hours; results use the same unit.")),
-    shiny::mainPanel(shiny::h3("Learning Curve"),
-      pp_presentation_hint("Read the curve", "At an 80% learning rate, the time per unit falls to 80% of its previous value each time cumulative output doubles."),
-      shiny::uiOutput(ns("summary")),
-      shiny::plotOutput(ns("curve")),
-      shiny::h4("Each doubling of cumulative output"),
-      shiny::tableOutput(ns("doubling")))
-  )
+  shiny::tagList(shiny::h3("Learning Curve"),
+    shiny::fluidRow(class = "pp-method",
+      shiny::column(3, shiny::div(class = "pp-panel pp-settings", shiny::h4("Settings"),
+        shiny::numericInput(ns("first_time"), "Time for the first unit (a)", 100, min = 0),
+        shiny::sliderInput(ns("rate"), "Learning rate (L)", 0.6, 0.99, 0.8, step = 0.01),
+        shiny::numericInput(ns("unit"), "Unit to evaluate (u)", 10, min = 1, step = 1),
+        shiny::numericInput(ns("units"), "Units to plot", 50, min = 2, step = 1),
+        pp_help("At an 80% learning rate, the time per unit falls to 80% of its previous value each time the total output doubles.",
+          "Enter the first time in any unit, such as labour hours. The results use the same unit."))),
+      shiny::column(9, shiny::div(class = "pp-panel", shiny::uiOutput(ns("summary")), pp_chart_ui(ns, "curve", "340px")),
+        shiny::div(class = "pp-panel", shiny::h4("Each doubling of cumulative output"), shiny::tableOutput(ns("doubling"))))))
 }
 
 learning_server <- function(id) {
@@ -49,22 +46,27 @@ learning_server <- function(id) {
       if (inherits(curve, "error")) return(shiny::div(class = "alert alert-warning", conditionMessage(curve)))
       number <- function(x) format(signif(x, 6), big.mark = ",", scientific = FALSE, trim = TRUE)
       shiny::tagList(
+        shiny::div(class = "pp-answer-main", sprintf("Unit %d takes %s", curve$unit, number(curve$unit_time))),
         shiny::p(sprintf("Y(u) = a u^(-b), with b = -ln(%s) / ln(2) = %s.", number(curve$rate), number(curve$b))),
-        shiny::p(shiny::strong(sprintf("Unit %d takes Y(%d) = %s x %d^(-%s) = %s.", curve$unit, curve$unit,
+        shiny::p(shiny::strong(sprintf("Y(%d) = %s x %d^(-%s) = %s.", curve$unit,
           number(curve$first_time), curve$unit, number(curve$b), number(curve$unit_time)))),
         shiny::p(sprintf("Units 1 to %d take %s in total, an average of %s per unit.", curve$unit,
           number(curve$cumulative), number(curve$average))))
     })
-    output$curve <- shiny::renderPlot({
+    pp_chart_server(input, output, session, "curve", "Unit learning curve", function(size) {
       curve <- result()
       shiny::req(!inherits(curve, "error"))
-      graphics::plot(curve$curve$unit, curve$curve$time, type = "l", lwd = 2,
-                     xlab = "Cumulative units", ylab = "Time per unit", main = "Unit learning curve")
-      if (curve$unit <= nrow(curve$curve)) {
-        graphics::points(curve$unit, curve$unit_time, pch = 19, col = "firebrick")
-        graphics::text(curve$unit, curve$unit_time, sprintf("Y(%d) = %s", curve$unit, signif(curve$unit_time, 5)),
-                       pos = 4, col = "firebrick")
-      }
+      plot <- ggplot2::ggplot(curve$curve, ggplot2::aes(unit, time)) + ggplot2::geom_line(colour = "#2166AC", linewidth = 1) +
+        ggplot2::labs(x = "Cumulative units", y = "Time per unit") + ggplot2::expand_limits(y = 0) + ggplot2::theme_minimal(base_size = size)
+      if (curve$unit <= nrow(curve$curve)) plot <- plot +
+        ggplot2::annotate("point", x = curve$unit, y = curve$unit_time, colour = "#B35806", size = 3.5) +
+        ggplot2::annotate("text", x = curve$unit, y = curve$unit_time, label = sprintf("Y(%d) = %s", curve$unit, signif(curve$unit_time, 5)),
+          colour = "#B35806", hjust = -0.15, vjust = -0.6, size = size / 2.8)
+      plot
+    }, function(x, panel) {
+      curve <- result()$curve
+      i <- min(max(1L, round(x)), nrow(curve))
+      list(x = i, lines = c(Unit = as.character(i), "Time per unit" = pp_tip_number(curve$time[i])))
     })
     output$doubling <- shiny::renderTable({
       curve <- result()

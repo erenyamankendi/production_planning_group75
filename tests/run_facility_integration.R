@@ -20,7 +20,6 @@ local({
       `facility_layout-unit_cost` = 2,
       `facility_layout-costs` = "Machine,West,East,North\nSaw,M,4,1\nLathe,2,3,M",
       `facility_layout-centroids` = "Department,X,Y\nA,0,0\nB,1,0\nC,10,0",
-      `facility_layout-flow` = "Department,A,B,C\nA,0,0,5\nB,0,0,0\nC,0,0,0",
       `facility_location-factors` = "Factor,Weight,North,South\nLabour,0.6,8,6\nLand,0.4,2,7",
       `facility_location-costs` = "Site,Fixed,Variable\nNorth,0,3\nSouth,100,1",
       `facility_location-volume` = 50,
@@ -32,7 +31,10 @@ local({
     stopifnot(from$total_cost == 88, from$cost["A", "B"] == 40, from$cost["B", "A"] == 48)
     matching <- layout$assignment()
     stopifnot(matching$total_cost == 3, sum(matching$assignment$dummy) == 1)
+    # The From-to chart and CRAFT read the same trips. An empty trip cell counts as 0.
+    session$setInputs(`facility_layout-trips` = "Department,A,B,C\nA,0,,5\nB,0,0,0\nC,0,0,0", `facility_layout-distance_source` = "coordinates")
     craft <- layout$craft()
+    stopifnot(layout$from_to()$total_cost == 100) # 5 trips x distance 10 x cost 2
     stopifnot(craft$initial_cost == 50, craft$final_cost == 5,
               sum(craft$candidates$selected) == 1, nrow(craft$candidates) == 6)
     stopifnot(location$rating()$ranking$site[1] == "South",
@@ -52,6 +54,7 @@ local({
     session$setInputs(`facility_location-costs` = "Site,Fixed,Variable\nNorth,0,3\nSouth,100,1")
     session$setInputs(`facility_location-price` = 4)
     stopifnot(grepl("Profit at a price of 4: 4 x 50 - 150 = 50.", paste(output$`facility_location-cheapest`$html, collapse = ""), fixed = TRUE))
+    session$setInputs(`facility_layout-trips` = "Department,A,B\nA,0,4\nB,3,0", `facility_layout-distance_source` = "table")
     session$setInputs(`facility_layout-unit_cost` = 3, `facility_location-volume` = 51,
                       `facility_location-metric` = "euclidean")
     stopifnot(layout$from_to()$total_cost == 132, identical(location$break_even()$cheapest, "South"),
@@ -79,7 +82,7 @@ local({
 
     session$setInputs(`facility_location-factors` = "Factor,Weight,Only site\nParking,1,8")
     stopifnot(nrow(location$rating()$ranking) == 1L,
-              location$rating()$ranking$weighted_score == 8, layout$craft()$final_cost == 5)
+              location$rating()$ranking$weighted_score == 8)
   })
   cat("PASS: both Shiny modules recalculate edits, validate, recover, and keep their input state independent.\n")
 })

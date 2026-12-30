@@ -59,23 +59,19 @@ pp_forecast_hint <- function(method) {
     seasonal_factors = "Estimates a repeating seasonal pattern around a stable level. A factor of 1.2 means 20% above the baseline.",
     decomposition = "Centered moving averages help isolate the seasonal pattern. The method forecasts the adjusted trend and restores seasonality.",
     winters = "Updates level, trend and seasonality together. Set the cycle length first. Automatic fitting needs observations after the initial cycles.",
-    ar = "Uses past values of the series. The order p gives the number of past values used.",
-    ma = "Uses past forecast shocks. The order q gives the number of past shocks used.",
-    arma = "Combines past values and past shocks. Use it for a series with a stable level after any needed transformation.",
-    arima = "Differencing removes persistent changes in level when appropriate. The orders p, d and q count past values, differences and past shocks.",
-    auto_arima = "Searches candidate models using AICc. Open the diagnostics to check whether the residuals still show a pattern.")
-  if (!is.null(detail)) pp_presentation_hint("Key idea", detail)
+    box_jenkins = "Uses how the series is related to its own past. Look at the ACF and PACF, choose a model, then check its errors.")
+  if (!is.null(detail)) shiny::span(detail)
 }
 
 pp_plan_hint <- function(method) {
   detail <- switch(method,
-    chase = "Adjust the workforce as demand changes. Carry stock when needed to cover closed periods or the ending stock target. Whole workers follow the netting rule W = ceiling((net demand - carried stock) / (K x days)).",
+    chase = "Adjust the workforce as demand changes. Carry stock when needed to cover closed periods or the ending stock target.",
     level = "Keep the same workforce throughout the horizon. Inventory built in quieter periods can cover later demand.",
-    mixed = "Choose the periods when the workforce changes. Each level is the smallest constant workforce that covers cumulative net demand until the next change, as in a level plan for each segment.",
+    mixed = "Choose the periods when the workforce changes. Critical months show where a change helps.",
     lp = "Minimize total cost while meeting demand and stock requirements. Enable overtime, idle time or subcontracting to test added flexibility.",
     transport_northwest = "Allocate supply in period order, starting at the upper-left eligible cell. This is a starting plan for comparison.",
     transport_least_cost = "Allocate to the cheapest eligible cell first. Compare its cost with the verified Minimum Cost plan.",
     transport_optimal = "Find the least costly feasible allocation across regular production, overtime and subcontracting. Earlier production can be carried forward as stock.",
     disaggregation = "Split in-house production among families. The square-root rule uses each family's setup cost and annual usage and respects entered bounds.")
-  if (!is.null(detail)) pp_presentation_hint("Key idea", detail)
+  if (!is.null(detail)) shiny::span(detail)
 }

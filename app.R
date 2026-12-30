@@ -12,35 +12,73 @@ if (length(missing)) stop(paste("Required R packages are missing:", paste(missin
                                 ". Install them with install.packages(), then restart the app."), call. = FALSE)
 library(shiny)
 
-ui <- navbarPage("Production Planning & Control", id = "main_tab",
-  tabPanel("Data Management", data_management_ui("data")),
-  tabPanel("Forecasting", forecasting_ui("forecasting")),
-  tabPanel("Aggregate Planning", aggregate_planning_ui("aggregate"), value = "aggregate"),
-  tabPanel("Learning Curve", learning_ui("learning")),
-  tabPanel("Facility Layout", facility_layout_ui("facility_layout"), value = "facility_layout"),
-  tabPanel("Facility Location", facility_location_ui("facility_location"), value = "facility_location"),
-  tabPanel("Inventory Planning", inventory_ui("inventory"), value = "inventory"),
-  header = tagList(pp_presentation_styles(), tags$head(
+ui <- fluidPage(title = "Production Planning & Control",
+  pp_presentation_styles(), tags$head(
     tags$link(rel = "stylesheet", href = "facility-tables.css"),
-    tags$script(src = "facility-tables.js", defer = "defer"))),
-  footer = tags$div(style = "padding: 12px 16px; color: #555;", "EMU 341 - Group 75 | Production Planning & Control")
+    tags$link(rel = "stylesheet", href = "app-shell.css"),
+    tags$script(src = "facility-tables.js", defer = "defer"),
+    tags$script(src = "app-shell.js", defer = "defer")),
+  div(class = "pp-shell", pp_side_menu(),
+    tags$main(class = "pp-content",
+      div(class = "pp-top", span(class = "pp-home-brand", "Production Planning & Control"),
+        actionButton("reset_section", "Reset", icon = icon("rotate-left"), class = "btn-sm pp-reset"),
+        actionButton("show_extras", "\u2726 Added by Group 75", class = "pp-extra-button")),
+      tabsetPanel(id = "main_tab", type = "hidden", selected = "home",
+        tabPanelBody("home", pp_home_ui()),
+        tabPanelBody("data", pp_library_ui("library")),
+        tabPanelBody("forecasting", forecasting_ui("forecasting", data_ui = data_management_ui("data", shared = TRUE))),
+        tabPanelBody("aggregate", aggregate_planning_ui("aggregate")),
+        tabPanelBody("learning", learning_ui("learning")),
+        tabPanelBody("facility_layout", facility_layout_ui("facility_layout")),
+        tabPanelBody("facility_location", facility_location_ui("facility_location")),
+        tabPanelBody("inventory", inventory_ui("inventory"))),
+      div(class = "pp-footer", "EMU 341 - Group 75 | Production Planning & Control")))
 )
 
 server <- function(input, output, session) {
-  dataset <- data_management_server("data")
+  library <- pp_library_create()
+  session$onSessionEnded(library$close)
+  pp_library_server("library", library)
+  observeEvent(input$home_files, library$add(input$home_files))
+  output$home_file_list <- renderUI(pp_home_files(library))
+  observeEvent(input$show_extras, showModal(modalDialog(title = "Added by Group 75", easyClose = TRUE,
+    pp_extra_list(input$main_tab), footer = modalButton("Close"))))
+
+  # Reset: the browser restores the first values of the boxes and each module clears its results.
+  resets <- reactiveValues()
+  reset_of <- function(section) reactive(if (is.null(resets[[section]])) 0L else resets[[section]])
+  observeEvent(input$reset_section, showModal(modalDialog(title = "Reset this section?", "Your files will stay.", easyClose = TRUE,
+    footer = tagList(modalButton("Cancel"), actionButton("reset_yes", "Reset", class = "btn-primary")))))
+  observeEvent(input$reset_yes, {
+    removeModal()
+    section <- input$main_tab
+    if (section %in% c("home", "data")) return()
+    session$sendCustomMessage("pp-reset", section)
+    resets[[section]] <- reset_of(section)() + 1L
+  })
+
+  dataset <- data_management_server("data", library = library, reset = reset_of("forecasting"))
   forecast_offer <- reactiveVal(NULL)
   send_forecast <- function(snapshot) {
     previous <- isolate(forecast_offer())
     snapshot$revision <- if (is.null(previous)) 1L else previous$revision + 1L
     forecast_offer(snapshot)
   }
-  forecasting_server("forecasting", data_bundle = dataset, send_forecast = send_forecast)
-  aggregate_planning_server("aggregate", forecast_offer = forecast_offer,
-    show_planning = function() updateNavbarPage(session, "main_tab", selected = "aggregate"))
+  inventory_offer <- reactiveVal(NULL)
+  sent <- 0L
+  send_inventory <- function(snapshot) {
+    sent <<- sent + 1L
+    inventory_offer(c(snapshot, list(revision = sent)))
+    updateTabsetPanel(session, "main_tab", selected = "inventory")
+  }
+  forecasting_server("forecasting", data_bundle = dataset, send_forecast = send_forecast, library = library,
+    reset = reset_of("forecasting"), send_inventory = send_inventory)
+  aggregate_planning_server("aggregate", forecast_offer = forecast_offer, library = library, reset = reset_of("aggregate"),
+    show_planning = function() updateTabsetPanel(session, "main_tab", selected = "aggregate"))
   learning_server("learning")
-  facility_layout_server("facility_layout")
-  facility_location_server("facility_location")
-  inventory_server("inventory")
+  facility_layout_server("facility_layout", library = library, reset = reset_of("facility_layout"))
+  facility_location_server("facility_location", library = library, reset = reset_of("facility_location"))
+  inventory_server("inventory", library = library, forecast_offer = inventory_offer, reset = reset_of("inventory"))
 }
 
 shinyApp(ui, server)

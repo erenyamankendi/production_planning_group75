@@ -22,6 +22,13 @@ local({
     nv_cost = 10, nv_price = 16, nv_salvage = 6, nv_penalty = 6, nv_start = 20, nv_dist = "discrete",
     nv_table_source = "table", nv_table = "Demand,Probability\n50,0.2\n100,0.5\n150,0.3", nv_mean = 100, nv_sd = 20)
 
+  sent <- inv_forecast_demand(list(period = c("9", "10"), demand = c(100, 140), method = "Moving Average", calendar = "month"))
+  stopifnot(sent$demand == 120, sent$unit == "month", grepl("from 100 to 140", sent$warning))
+  sent <- inv_forecast_demand(list(period = "2026 Q1", demand = 50, method = "Winters' Method", calendar = "quarter"))
+  stopifnot(sent$demand == 200, sent$unit == "year", grepl("only one period", sent$warning))
+  sent <- inv_forecast_demand(list(period = c("9", "10"), demand = c(260, 260), method = "Moving Average", calendar = "period"))
+  stopifnot(sent$demand == 260, is.na(sent$unit), sent$warning == "")
+
   shiny::testServer(inventory_server, {
     do.call(session$setInputs, defaults)
 
@@ -135,7 +142,7 @@ local({
     stopifnot(identical(output$supplied, ""))
     session$setInputs(item_source = "file", item = "2")
     # The discount tab says that the item's own unit cost is replaced by the price table.
-    stopifnot(grepl("unit cost c on the left (10) is not used on this tab", html(output$discount_summary), fixed = TRUE),
+    stopifnot(grepl("unit cost c of the item (10) is not used on this tab", html(output$discount_summary), fixed = TRUE),
               !grepl("differs from every price", html(output$discount_summary), fixed = TRUE))
     session$setInputs(item = "4")
     stopifnot(grepl("differs from every price in the table: check that the price breaks belong to item Z", html(output$discount_summary), fixed = TRUE))
