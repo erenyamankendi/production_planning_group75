@@ -85,4 +85,29 @@ local({
               location$rating()$ranking$weighted_score == 8)
   })
   cat("PASS: both Shiny modules recalculate edits, validate, recover, and keep their input state independent.\n")
+
+  # The browser reads each table's behaviour from these attributes.
+  attributes_of <- function(ui, id) {
+    html <- as.character(ui)
+    html <- gsub("&quot;", "'", gsub("\n", " ", html, fixed = TRUE), fixed = TRUE)
+    sections <- regmatches(html, gregexpr("<section class=\"facility-editor\"[^>]*>.*?</section>", html, perl = TRUE))[[1L]]
+    found <- sections[grepl(paste0("<textarea id=\"", id, "\""), sections, fixed = TRUE)]
+    stopifnot(length(found) == 1L)
+    sub(">.*", "", found)
+  }
+  has <- function(tag, ...) stopifnot(all(vapply(c(...), grepl, logical(1), x = tag, fixed = TRUE)))
+  layout <- facility_layout_ui("l")
+  for (id in c("l-trips", "l-distances", "l-centroids")) has(attributes_of(layout, id), 'data-group="l-departments"', 'data-row="department"')
+  for (id in c("l-trips", "l-distances", "l-relations")) has(attributes_of(layout, id), 'data-square="yes"')
+  has(attributes_of(layout, "l-relations"), 'data-numbers="no"', 'data-extra="Area"', 'data-allow="A E I O U X"')
+  # New departments start without trips, but a missing distance must be entered.
+  has(attributes_of(layout, "l-trips"), 'data-fill="0"', 'data-blank="all"')
+  has(attributes_of(layout, "l-distances"), 'data-fill=""', 'data-blank="diagonal"')
+  has(attributes_of(layout, "l-costs"), 'data-column="location"', 'data-allow="M"', "data-locked=\"['Machine']\"")
+  location <- facility_location_ui("s")
+  has(attributes_of(location, "s-factors"), 'data-column="site"', "data-locked=\"['Factor','Weight']\"")
+  costs <- attributes_of(location, "s-costs")
+  has(costs, 'data-row="site"', "data-locked=\"['Site','Fixed','Variable']\"")
+  stopifnot(!grepl("data-column", costs, fixed = TRUE), !grepl("data-group", costs, fixed = TRUE))
+  cat("PASS input tables declare shared departments, fixed columns and the entries they add.\n")
 })

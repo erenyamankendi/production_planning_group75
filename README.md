@@ -56,7 +56,8 @@ star in the app, and **Added by Group 75** lists them with a way to check each.
 - One Excel file for all tables of Facility Layout or Facility Location, and a
   download of the tables that also serves as a template.
 - Reset for each section, and file data that can be edited on the page.
-- Delete buttons for rows and columns in the editable tables, with undo.
+- Editable tables with shared departments, delete buttons, undo and direct
+  pasting from Excel.
 - Manual planning table: periods, demand and working days without a file.
 
 ## Run locally
@@ -182,10 +183,22 @@ Open either module from the main menu and edit the example cells, or choose an
 Excel file whose worksheets are named Trips, Distances, Coordinates, Assignment
 costs and Relationships, or Factors, Site costs, Points and Candidates. Tables
 missing from the file keep the values on the page. Enter moves to the next row.
-The From-to chart and CRAFT use the same trips, and an empty trip cell is 0. Use **Paste
-or resize table** to replace a table with a spreadsheet selection (including
-column headers) or CSV. The results recalculate as the inputs change. Layout
-matrices use department names to match rows and columns across tables.
+The From-to chart and CRAFT use the same trips, and an empty trip cell is 0.
+The results recalculate as the inputs change. Layout matrices use department
+names to match rows and columns across tables.
+
+The input tables here, in Inventory Planning and in the manual planning table
+work in the same way:
+
+- **Add department**, **Add machine**, **Add site** and similar buttons add one
+  entry. The x beside a row or column deletes it, and **Undo** restores the last
+  changes one by one.
+- Trips, distances and coordinates share their departments. Adding, renaming or
+  deleting a department changes all of them.
+- Copy cells in Excel, click a cell and paste, with or without the column
+  headers. The table grows to fit.
+- Cells that still need a value are highlighted. **Edit as text** shows the
+  table as comma-separated values.
 
 | Method | Results |
 | --- | --- |

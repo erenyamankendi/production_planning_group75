@@ -98,7 +98,7 @@ facility_source_server <- function(input, output, session, library, use, tables,
       "No table of this section was found in the file. Name the worksheets %s.", paste(sheets, collapse = ", "))))
     left <- setdiff(names(tables), found)
     shiny::div(class = "alert alert-success", sprintf("From the file: %s.", paste(sheets[names(tables) %in% found], collapse = ", ")),
-      if (length(left)) sprintf(" Not in the file, so the table on the page stays: %s.", paste(sheets[left], collapse = ", ")))
+      if (length(left)) sprintf(" Not in the file, so the values on the page stay: %s.", paste(sheets[left], collapse = ", ")))
   })
   output$tables_file <- shiny::downloadHandler(filename = paste0(gsub("_", "-", use), "-tables.xlsx"), content = function(file) {
     data <- lapply(names(tables), function(id) tryCatch({

@@ -1,16 +1,32 @@
-# The text input is the single source of truth for cell edits and spreadsheet pastes.
-facility_table_input <- function(id, label, example_df, help = NULL, grow_columns = FALSE) {
+# Editable input table. Its text input is the single source of truth for cell edits and spreadsheet pastes.
+# row, column: what one row or added column is called on the buttons. Without a column the column names are fixed.
+# locked: number of leading columns with fixed names. square: rows and columns list the same names.
+# group: tables with the same group share the names in their first column, so one change updates them all.
+# named: the first column holds names. fill: value of new cells. allow: text accepted besides numbers,
+# separated by spaces, or instead of them with numbers = FALSE. blank: "all" or "diagonal" for cells that may stay empty.
+# extra: name of an optional number column in a square table.
+facility_table_input <- function(id, label, example_df, help = NULL, row = "row", column = NULL, locked = 1L,
+                                 square = FALSE, group = NULL, named = TRUE, fill = "", allow = NULL,
+                                 blank = NULL, numbers = TRUE, extra = NULL) {
   example <- utils::capture.output(utils::write.table(example_df, sep = ",", row.names = FALSE,
     quote = TRUE, qmethod = "double", na = ""))
-  shiny::tags$section(class = "facility-editor", "data-columns" = if (grow_columns) "yes" else "no",
+  # A square table grows by adding a name to its rows and its columns together.
+  if (square) column <- row
+  fixed <- if (is.null(column)) names(example_df) else names(example_df)[seq_len(locked)]
+  shiny::tags$section(class = "facility-editor", "data-row" = row, "data-column" = column,
+    "data-locked" = paste0("[", paste(encodeString(fixed, quote = "\""), collapse = ","), "]"),
+    "data-square" = if (square) "yes", "data-group" = group, "data-named" = if (named) "yes",
+    "data-fill" = fill, "data-allow" = allow, "data-blank" = blank,
+    "data-numbers" = if (!numbers) "no", "data-extra" = extra,
     shiny::tags$label(class = "facility-editor-title", id = paste0(id, "-title"), "for" = id, label),
     if (!is.null(help)) shiny::tags$p(class = "help-block", help),
     shiny::tags$div(class = "facility-editor-grid", role = "group", "aria-labelledby" = paste0(id, "-title")),
     shiny::tags$div(class = "facility-editor-raw",
-      shiny::tags$p(class = "help-block", "Paste a table with column headers from a spreadsheet, or enter comma-separated values. Use a decimal point."),
+      shiny::tags$p(class = "help-block", "Enter comma-separated values with column headers, or paste a table from a spreadsheet. Use a decimal point."),
       shiny::textAreaInput(id, NULL, value = paste(example, collapse = "\n"),
         width = "100%", rows = max(3L, min(9L, nrow(example_df) + 1L)))),
-    shiny::tags$div(class = "facility-editor-actions"))
+    shiny::tags$div(class = "facility-editor-actions"),
+    shiny::tags$p(class = "facility-editor-status", role = "status"))
 }
 
 facility_read_table <- function(value, label) {

@@ -69,7 +69,7 @@ inventory_ui <- function(id) {
     show_in("input.method === 'abc'", panel(
       shiny::radioButtons(ns("abc_source"), "Item list", inline = TRUE, c("Table below" = "table", "Items from the file" = "file")),
       show_in("input.abc_source !== 'file'",
-        facility_table_input(ns("abc_table"), "Items (code, demand, unit cost)", abc_example)),
+        facility_table_input(ns("abc_table"), "Items (code, demand, unit cost)", abc_example, row = "item")),
       shiny::div(class = "pp-inline", shiny::numericInput(ns("a_limit"), "Class A limit (% of $ volume)", 80, min = 0, max = 100, width = "240px"),
         shiny::numericInput(ns("b_limit"), "Class B limit (% of $ volume)", 95, min = 0, max = 100, width = "240px"),
         pp_help("An item is in a class when its cumulative share, including itself, is at or below the limit.")))),
@@ -79,7 +79,7 @@ inventory_ui <- function(id) {
     show_in("input.method === 'eoq'", result("eoq", "Inventory level over time"), shiny::uiOutput(ns("eoq_all_ui"))),
     show_in("input.method === 'epq'", result("epq", "Inventory level over time")),
     show_in("input.method === 'discount'",
-      panel(facility_table_input(ns("breaks"), "All-units price breaks", breaks_example,
+      panel(facility_table_input(ns("breaks"), "All-units price breaks", breaks_example, row = "price break", named = FALSE,
         help = "One row per price: the smallest order quantity for it and the unit price, in increasing quantity order.")),
       panel(shiny::uiOutput(ns("discount_summary")), DT::DTOutput(ns("discount_table")), inv_download_ui(ns, "discount"),
         shiny::h4("Annual cost curves of all prices"), pp_chart_ui(ns, "discount_plot", "360px"))),
@@ -102,7 +102,8 @@ inventory_ui <- function(id) {
               pp_more("Add another file", shiny::fileInput(ns("nv_file"), NULL, accept = c(".xlsx", ".csv")))),
             shiny::helpText("Use the columns Demand and Probability. Frequencies are converted to probabilities."),
             show_in("output.has_nv_file === 'yes'", pp_edit_ui(ns, "nv_edit", "Inventory Planning"))),
-          show_in("input.nv_table_source === 'table'", facility_table_input(ns("nv_table"), "Discrete demand", discrete_example)))),
+          show_in("input.nv_table_source === 'table'", facility_table_input(ns("nv_table"), "Discrete demand", discrete_example,
+            row = "demand value", named = FALSE)))),
       panel(shiny::uiOutput(ns("nv_summary")), shiny::h4("Demand distribution and order target"), pp_chart_ui(ns, "nv_plot", "340px"),
         pp_more("Details of the policy", open = TRUE, shiny::div(class = "pp-narrow", DT::DTOutput(ns("nv_table_out"))), inv_download_ui(ns, "nv")))),
     shiny::uiOutput(ns("guide")))

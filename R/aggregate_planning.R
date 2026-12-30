@@ -31,7 +31,7 @@ aggregate_planning_ui <- function(id) {
         DT::DTOutput(ns("period_preview")), shiny::p(class = "help-block", "Double-click a period name to change it.")),
       shiny::conditionalPanel("input.source === 'manual'", ns = ns,
         facility_table_input(ns("manual_periods"), shiny::tagList("Periods, demand and working days", pp_extra_mark()),
-          data.frame(Period = c("Month 1", "Month 2", "Month 3"), Demand = c(100, 120, 90), Working_days = c(20, 22, 18)),
+          data.frame(Period = c("Month 1", "Month 2", "Month 3"), Demand = c(100, 120, 90), Working_days = c(20, 22, 18)), row = "period",
           help = "Replace the example values with your own. The row order is the planning order.")),
       shiny::conditionalPanel("input.source === 'forecast'", ns = ns,
         shiny::uiOutput(ns("forecast_source")),

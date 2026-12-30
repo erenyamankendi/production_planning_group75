@@ -12,20 +12,34 @@
 }
 .facility-editor-grid table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate; /* Borders stay with the cells that remain in view. */
+  border-spacing: 0;
 }
 .facility-editor-grid td, .facility-editor-grid th {
-  border: 1px solid #c4d1d8;
+  border: solid #c4d1d8;
+  border-width: 0 1px 1px 0;
   padding: 0;
 }
-.facility-editor-grid th {
+.facility-editor-grid tr > :first-child { border-left-width: 1px; }
+.facility-editor-grid thead th { border-top-width: 1px; }
+/* Column names and row names stay in view while a large table scrolls. */
+.facility-editor-grid tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #fff;
+  font-weight: normal;
+}
+.facility-editor-grid thead th:first-child { left: 0; z-index: 3; }
+.facility-editor-grid thead th {
   position: sticky;
   top: 0;
+  z-index: 2;
   background: #edf3f6;
 }
-.facility-editor-grid input {
+.facility-editor-grid input, .facility-locked {
+  display: block;
   width: 100%;
-  min-width: 5.5em;
   padding: .4em .55em;
   color: #263b47;
   background: transparent;
@@ -35,6 +49,13 @@
   outline: 2px solid #337ab7;
   outline-offset: -2px;
 }
+.facility-editor-grid .is-open { background: #fff3cd; }
+.facility-editor-status {
+  min-height: 1.5em;
+  margin: .35rem 0 0;
+  color: #4b5b6b;
+}
+.facility-editor-status.is-warning { color: #a12b24; }
 .facility-editor-actions {
   display: flex;
   flex-wrap: wrap;
@@ -48,11 +69,14 @@
 }
 .facility-editor [hidden] { display: none; }
 .facility-editor-grid .facility-end {
+  position: sticky;
+  right: 0;
   width: 30px;
+  min-width: 30px;
   text-align: center;
   background: #fff;
+  border: 0;
 }
-.facility-column { position: sticky; }
 .facility-column input { padding-right: 26px; }
 .facility-column .facility-remove { position: absolute; right: 1px; top: 50%; transform: translateY(-50%); }
 .facility-remove {
@@ -67,3 +91,8 @@
   line-height: 1;
 }
 .facility-remove:hover, .facility-remove:focus-visible { background: #f8e3e1; color: #a12b24; }
+.facility-remove:disabled { visibility: hidden; }
+.facility-quiet input { padding-right: .55em; }
+.facility-quiet .facility-remove { opacity: 0; background: #edf3f6; }
+.facility-quiet:hover .facility-remove, .facility-quiet:focus-within .facility-remove { opacity: 1; }
+.facility-quiet .facility-remove:hover { background: #f8e3e1; }

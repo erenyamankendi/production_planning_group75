@@ -2534,7 +2534,7 @@
       "checksum": "4da8104fd7bf1b82f624d58e153bf4fe"
     },
     "R/aggregate_planning.R": {
-      "checksum": "2779a1563c60b00d36a6d0fce3dcc6fa"
+      "checksum": "7f1678c43b2038bbdc6d3d935e20ebf8"
     },
     "R/aggregate_results.R": {
       "checksum": "4ee52055950cecea2cfc933174f55631"
@@ -2573,19 +2573,19 @@
       "checksum": "142b5b36ac460564f44217970007457e"
     },
     "R/facility_files.R": {
-      "checksum": "90670d677c106aed2c8a9ca39a19cd7a"
+      "checksum": "a862b3d6d3ad72b33450793cf09743ee"
     },
     "R/facility_inputs.R": {
-      "checksum": "69f421c8cb4f7cdef502bff7375c5e6e"
+      "checksum": "df9fdc161b1571cdee7ab295ad7c8c61"
     },
     "R/facility_layout.R": {
-      "checksum": "659db01924bc85ce570a29ebe7b92e71"
+      "checksum": "f09edeb3fd02425e27125094cea01bb2"
     },
     "R/facility_layout_core.R": {
       "checksum": "80a61ace0929a40688f321b731f04fe9"
     },
     "R/facility_location.R": {
-      "checksum": "6543320e6c23cfe084c166408beeb03e"
+      "checksum": "7873a21adf5a7f50a9d24fc08916650e"
     },
     "R/facility_location_core.R": {
       "checksum": "da6945e1ff0dec93343a849b95ffca5e"
@@ -2606,7 +2606,7 @@
       "checksum": "9a076ce0570e97c6aa805a00bc07d48d"
     },
     "R/inventory.R": {
-      "checksum": "0506c0c50c386f92886f27fb1203df35"
+      "checksum": "a2580a995a72040328e9a24af6247cc8"
     },
     "R/inventory_core.R": {
       "checksum": "fa539c71c249c2c8880f5d419bdafdfc"
@@ -2636,22 +2636,22 @@
       "checksum": "b3dc7ef3847deb172ec15eaabccb1043"
     },
     "README.md": {
-      "checksum": "747716fffd873b35238a88f638998a49"
+      "checksum": "c0916c9ff22aaaccc14dd32cf2807c62"
     },
     "app.R": {
       "checksum": "33da6cdbdc9b59a5ef69cf4bf8fa79a3"
     },
     "www/app-shell.css": {
-      "checksum": "dba41054f93058b0fe7ea8a2ca1fea8a"
+      "checksum": "34354589c4abf12e863e173af9cd4293"
     },
     "www/app-shell.js": {
       "checksum": "2e22f102ff2658e72f631564fd73a3cb"
     },
     "www/facility-tables.css": {
-      "checksum": "0746ded420684a0160b3e47aea7c325a"
+      "checksum": "8c66033d82585380ef3af7d93c208411"
     },
     "www/facility-tables.js": {
-      "checksum": "c5145035ddf944e8fa2003f492908109"
+      "checksum": "aa3634a16266aef43f819f5ac020f97a"
     }
   },
   "users": null

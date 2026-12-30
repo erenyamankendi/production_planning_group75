@@ -159,7 +159,6 @@ summary { display: list-item; }
 .pp-answer-note { font-size: 15px; font-weight: 400; margin-top: 4px; }
 .pp-source-end { display: flex; align-items: center; }
 .pp-pair > .pp-panel, .pp-pair > div > .pp-panel { min-width: 0; }
-.facility-editor-grid th:first-child input { min-width: 8em; }
 #facility_layout-craft_swap, #facility_layout-corelap_swap { cursor: pointer; }
 .pp-source-columns > .shiny-html-output:empty { margin-right: -24px; }
 .pp-row-actions .btn { flex: none; }
