@@ -27,6 +27,19 @@ pp_pick_sheet <- function(path, name, sheets, use) {
   sheets[1L]
 }
 
+# Why no worksheet of the file can be read, or an empty text.
+pp_library_problem <- function(path, name) {
+  sheets <- if (tolower(tools::file_ext(name)) == "xlsx") tryCatch(readxl::excel_sheets(path), error = function(e) NULL) else NA_character_
+  if (is.null(sheets)) return("This Excel file could not be opened.")
+  problem <- ""
+  for (sheet in sheets) {
+    data <- tryCatch(pp_read_dataset(path, name, sheet = if (is.na(sheet)) NULL else sheet), error = identity)
+    if (is.data.frame(data) && nrow(data) && ncol(data)) return("")
+    if (!nzchar(problem)) problem <- if (inherits(data, "error")) conditionMessage(data) else "The file has no data rows."
+  }
+  problem
+}
+
 pp_library_inspect <- function(path, name) {
   tryCatch({
     sheets <- if (tolower(tools::file_ext(name)) == "xlsx") readxl::excel_sheets(path) else NA_character_
@@ -69,7 +82,7 @@ pp_library_create <- function() {
       label <- name; copy <- 2L
       while (label %in% taken) { label <- sprintf("%s (%d).%s", tools::file_path_sans_ext(name), copy, tools::file_ext(name)); copy <- copy + 1L }
       role <- if (is.null(use)) pp_library_inspect(path, name) else use
-      current[[id]] <- list(id = id, name = label, datapath = path, use = role)
+      current[[id]] <- list(id = id, name = label, datapath = path, use = role, problem = pp_library_problem(path, name))
       files(current)
       if (role != "none" && (!is.null(use) || is.null(shiny::isolate(active())[[role]]))) set_active(role, id)
       ids <- c(ids, id)
@@ -193,7 +206,7 @@ pp_library_server <- function(id, library) {
         shiny::tags$thead(shiny::tags$tr(shiny::tags$th(scope = "col", "File"), shiny::tags$th(scope = "col", "Use in"),
           shiny::tags$th(scope = "col", shiny::tags$span(class = "sr-only", "Remove")))),
         shiny::tags$tbody(lapply(unname(files), function(file) shiny::tags$tr(
-          shiny::tags$th(scope = "row", file$name),
+          shiny::tags$th(scope = "row", file$name, if (nzchar(file$problem)) shiny::div(class = "pp-file-problem", file$problem)),
           shiny::tags$td(shiny::selectInput(session$ns(paste0("use_", file$id)),
             shiny::tags$span(class = "sr-only", paste("Section for", file$name)), choices, file$use, selectize = FALSE)),
           shiny::tags$td(shiny::actionButton(session$ns(paste0("remove_", file$id)), "Remove", class = "btn-sm",

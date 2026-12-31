@@ -6,9 +6,10 @@ pp_stop <- function(message) stop(message, call. = FALSE)
 
 # Range wording for messages; an open side is left out rather than shown as Inf.
 pp_bounds <- function(lower, upper) {
-  if (is.finite(lower) && is.finite(upper)) sprintf(" between %s and %s", lower, upper)
-  else if (is.finite(lower)) sprintf(" of at least %s", lower)
-  else if (is.finite(upper)) sprintf(" of at most %s", upper)
+  shown <- function(x) format(x, big.mark = ",", scientific = if (abs(x) >= 1) FALSE else NA, digits = 15, trim = TRUE)
+  if (is.finite(lower) && is.finite(upper)) sprintf(" between %s and %s", shown(lower), shown(upper))
+  else if (is.finite(lower)) sprintf(" of at least %s", shown(lower))
+  else if (is.finite(upper)) sprintf(" of at most %s", shown(upper))
   else ""
 }
 

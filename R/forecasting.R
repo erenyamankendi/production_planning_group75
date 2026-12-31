@@ -107,6 +107,7 @@ forecasting_method_ui <- function(id, method) {
       shiny::h4(switch(method, arima = "2. Choose the model", auto_arima = "1. Set the search limits", "Settings")),
       forecasting_method_controls(ns, method),
       shiny::numericInput(ns("horizon"), "Periods ahead to forecast", 1, min = 1, max = pp_ahead_max, step = 1),
+      shiny::uiOutput(ns("horizon_error")),
       pp_help(pp_ahead_help(method), "Changing it does not refit the model.",
         "The largest value is the number of observations, but at least 12 and at most 60. This limit is a practical choice of our group."),
       shiny::actionButton(ns("run"), "Run Forecast", class = "btn-primary btn-block", icon = shiny::icon("play")))),
@@ -165,7 +166,7 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
     })
     current <- shiny::reactive({
       data <- tryCatch(data_bundle(), error = identity)
-      if (inherits(data, "error")) return(list(error = conditionMessage(data)))
+      if (inherits(data, "error")) return(list(error = conditionMessage(data), from_data = TRUE))
       list(data = data, parameters = parameters())
     })
     if (method %in% c("seasonal_factors", "decomposition", "winters", "auto_arima")) {
@@ -256,6 +257,8 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
     })
     output$status <- shiny::renderUI({
       signature <- current()
+      # The data panel above already gives the reason.
+      if (isTRUE(signature$from_data)) return(shiny::p(class = "help-block", "The forecast appears here when the data above are ready."))
       if (!is.null(signature$error)) return(shiny::div(class = "alert alert-info", signature$error))
       state <- outcome()
       if (is.null(state)) return(shiny::p("Check the settings and click Run Forecast."))
@@ -281,9 +284,14 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
             "The interval comes from the fitted Box-Jenkins model."
             else sprintf("Forecast \u00b1 1.96 \u00d7 1.25 \u00d7 MAD, because 1.25 \u00d7 MAD estimates the standard deviation of the errors. MAD = %s.", number(result$metrics$mad)))))
     })
+    # The limit depends on the data, so nothing is reported before a series is ready.
+    output$horizon_error <- shiny::renderUI({
+      h <- horizon()
+      if (inherits(h, "error") && is.null(current()$error)) shiny::div(class = "alert alert-danger", role = "alert", conditionMessage(h))
+    })
     output$ahead_note <- shiny::renderUI({
       h <- horizon()
-      if (inherits(h, "error")) return(shiny::div(class = "alert alert-danger", conditionMessage(h)))
+      if (inherits(h, "error")) return(NULL)
       later <- ahead()
       if (inherits(later, "error")) return(shiny::div(class = "alert alert-danger", conditionMessage(later)))
       if (!is.data.frame(later) || h == 1L) return(NULL)

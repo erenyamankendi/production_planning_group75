@@ -281,7 +281,12 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       x
     }
     report <- function(result, sentence, notes = NULL) {
-      if (failed(result)) return(shiny::div(class = "alert alert-warning", role = "alert", conditionMessage(result)))
+      if (failed(result)) {
+        # A wrong item value is already reported beside its box.
+        item <- if (isTRUE(input$method %in% c("eoq", "epq", "discount"))) single()
+        if (failed(item) && identical(conditionMessage(item), conditionMessage(result))) return(shiny::p(class = "help-block", "The result appears here when the item values above are complete."))
+        return(shiny::div(class = "alert alert-warning", role = "alert", conditionMessage(result)))
+      }
       shiny::tagList(shiny::div(class = "pp-answer-main pp-lead", sentence),
         lapply(notes, function(note) shiny::p(class = "help-block", note)))
     }
@@ -303,7 +308,9 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       forecast(sent)
       shiny::updateRadioButtons(session, "item_source", selected = "manual")
       shiny::updateNumericInput(session, "demand", value = sent$demand)
-      if (!is.na(sent$unit)) shiny::updateSelectInput(session, "demand_unit", selected = sent$unit)
+      # Without dates the length of a period is unknown. No result is shown until the user chooses it.
+      if (is.na(sent$unit)) shiny::updateSelectInput(session, "demand_unit", choices = c("Choose..." = "none", inv_time_units), selected = "none")
+      else shiny::updateSelectInput(session, "demand_unit", selected = sent$unit)
       if (!isTRUE(input$method %in% c("eoq", "epq", "discount"))) shiny::updateTabsetPanel(session, "method", selected = "eoq")
     })
     output$forecast_note <- shiny::renderUI({
@@ -312,7 +319,6 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       if (is.null(sent)) return(shiny::p(class = "help-block", "Demand can also come from Forecasting. Run a forecast there and choose Send to Inventory Planning.", pp_extra_mark()))
       if (!isTRUE(all.equal(input$demand, sent$demand))) return(NULL)
       shiny::tagList(shiny::div(class = "pp-gap", sent$text, pp_extra_mark()),
-        if (is.na(sent$unit)) shiny::div(class = "alert alert-info", "How long is one forecast period? Choose it under Time units, Demand is given per."),
         if (nzchar(sent$warning)) shiny::div(class = "alert alert-warning", sent$warning))
     })
 
@@ -393,6 +399,7 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
     # ---- single-item inputs (manual or from the selected file row)
     single <- shiny::reactive(tryCatch({
       units <- list(demand = input$demand_unit, lead = input$lead_unit)
+      if (identical(units$demand, "none")) inv_stop("How long is one forecast period? Choose it under Time units, Demand is given per.")
       row <- NULL
       if (identical(input$item_source, "file")) {
         if (is.null(source_file())) inv_stop("Choose a file with an item list, or choose Enter values.")
@@ -834,6 +841,8 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
           ggplot2::theme_minimal(base_size = size)
       } else {
         table <- if (!is.null(r$table)) r$table else data.frame(demand = r$mean, probability = 1, cumulative = 1, target = TRUE)
+        # Certain demand is one value. The axis keeps some room so its bar stays a bar.
+        single_value <- nrow(table) == 1L
         ggplot2::ggplot(table, ggplot2::aes(demand, probability)) +
           ggplot2::geom_col(ggplot2::aes(fill = target), width = max(1, diff(range(table$demand)) / 25)) +
           ggplot2::geom_step(ggplot2::aes(y = cumulative), direction = "hv", colour = "#24384b") +
@@ -842,6 +851,7 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
           ggplot2::scale_fill_manual(values = c(`TRUE` = "#b5651d", `FALSE` = "#81a4cd"), labels = c(`TRUE` = "Target", `FALSE` = "Other demand values")) +
           ggplot2::labs(x = "Demand in the period (units)", y = "Probability", fill = NULL,
             caption = sprintf("Dashed line: critical ratio %s. Line with points: cumulative probability.", fmt(r$critical_ratio))) +
+          (if (single_value) ggplot2::expand_limits(x = table$demand + c(-1, 1) * max(5, 0.1 * table$demand))) +
           ggplot2::theme_minimal(base_size = size) + ggplot2::theme(legend.position = "bottom")
       }
     }, function(x, panel) {

@@ -359,4 +359,19 @@ local({
     stopifnot(identical(periods()$demand, c(10, 20, 30)), identical(periods()$days, c(20, 18, 20)))
   })
   cat("PASS several forecast periods reach the planning table with editable working days.\n")
+  # Every planning method gives a plan for the example of Aggregate Planning.
+  example <- ap_example()
+  values <- example$values
+  bundle <- list(periods = data.frame(period = example$periods$Period, demand = example$periods$Demand, days = example$periods$Working_days),
+    starting_workforce = values[["starting_workforce"]], starting_inventory = values[["starting_inventory"]], ending_inventory = values[["ending_inventory"]],
+    ending_mode = "minimum", k = values[["productivity"]], costs = as.list(values[c("hiring", "firing", "holding", "regular", "overtime", "subcontract")]),
+    regular_basis = "unit", unit = "units", currency = "USD")
+  bundle$costs <- unlist(bundle$costs)
+  for (method in unlist(ap_method_choices, use.names = FALSE)) {
+    value <- ap_run_review(list(settings = bundle, method = method, change_periods = ap_critical_periods(bundle)$starts, allow_overtime = TRUE,
+      allow_idle = FALSE, allow_subcontract = TRUE, overtime_ratio = 1, overtime_limit = example$limits[["overtime_limit"]],
+      subcontract_limit = example$limits[["subcontract_limit"]], idle_cost = 0, families = example$families))
+    stopifnot(is.finite(value$plan$total_cost), !is.null(value$disaggregation))
+  }
+  cat("PASS every planning method and the disaggregation solve the example.\n")
 })

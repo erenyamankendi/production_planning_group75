@@ -58,13 +58,14 @@ facility_layout_ui <- function(id) {
     show_in("input.method === 'craft'",
       shiny::div(class = "pp-panel",
         shiny::uiOutput(ns("craft_result")),
+        show_in("output.craft_ready === 'yes'",
         pp_chart_ui(ns, "craft_plot", "320px"),
         shiny::p("A thicker line means more trips between two departments. CRAFT tries to bring these departments closer."),
         shiny::h4("Cost of every candidate exchange"),
         shiny::p("The coloured row is the best exchange of its iteration. Its layout starts the next iteration."),
         DT::DTOutput(ns("craft_trace")),
-        pp_more("Coordinates before and after", shiny::uiOutput(ns("craft_positions")))),
-      shiny::div(class = "pp-panel", facility_swap_ui(ns, "craft_swap"))),
+        pp_more("Coordinates before and after", shiny::uiOutput(ns("craft_positions"))))),
+      show_in("output.craft_ready === 'yes'", shiny::div(class = "pp-panel", facility_swap_ui(ns, "craft_swap")))),
     show_in("input.method === 'corelap'",
       shiny::div(class = "pp-panel", facility_table_input(ns("relations"), "Relationship chart", relations,
         row = "department", square = TRUE, blank = "all", numbers = FALSE, allow = "A E I O U X", extra = "Area",
@@ -283,8 +284,12 @@ facility_layout_server <- function(id, library = NULL, reset = NULL) {
       )
     })
     number <- function(value) format(value, digits = 10, trim = TRUE, big.mark = ",", scientific = FALSE)
+    craft_state <- shiny::reactive(tryCatch(craft(), shiny.silent.error = identity))
+    output$craft_ready <- shiny::renderText(if (inherits(craft_state(), "error")) "no" else "yes")
+    shiny::outputOptions(output, "craft_ready", suspendWhenHidden = FALSE)
     output$craft_result <- shiny::renderUI({
-      result <- craft()
+      result <- craft_state()
+      if (inherits(result, "error")) return(shiny::div(class = "alert alert-warning", role = "alert", conditionMessage(result)))
       applied <- result$candidates[result$candidates$selected, , drop = FALSE]
       shiny::tagList(
         shiny::div(class = "pp-answer-main", paste("Final flow-distance cost =", number(result$final_cost))),
@@ -307,10 +312,11 @@ facility_layout_server <- function(id, library = NULL, reset = NULL) {
           }))))
     })
     layouts <- shiny::reactive({
+      craft()
       start <- start_centroids()
       list("Start" = start, "After CRAFT" = craft()$centroids[rownames(start), , drop = FALSE])
     })
-    flows <- shiny::reactive({ table <- trips(); table[, rownames(table), drop = FALSE] })
+    flows <- shiny::reactive({ craft(); table <- trips(); table[, rownames(table), drop = FALSE] })
     pp_chart_server(input, output, session, "craft_plot", "Layout before and after", function(size) facility_flow_plot(layouts(), flows(), size),
       function(x, panel, y) {
         at <- layouts()[[panel]]

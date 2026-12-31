@@ -66,9 +66,11 @@ ap_compare_plans <- function(request) {
         if (payroll && startsWith(method, "transport_")) sum(plan$rows$idle) * settings$costs[["regular"]] else 0
       shown <- if (is.null(plan)) value$plan else plan
       data.frame(Plan = label, Options = options, Original = total(value$plan), Whole = total(plan), Hired = sum(shown$rows$hired),
-        Fired = sum(shown$rows$fired), Highest_stock = max(shown$rows$inventory), Note = if (is.null(plan)) value$rounding$message else "")
+        Fired = sum(shown$rows$fired), Highest_stock = max(shown$rows$inventory),
+        # Idle workers that the plan keeps without paying them.
+        Unpaid_idle = !payroll && sum(shown$rows$idle) > 1e-6, Note = if (is.null(plan)) value$rounding$message else "")
     }, error = function(e) data.frame(Plan = label, Options = options, Original = NA_real_, Whole = NA_real_, Hired = NA_real_,
-      Fired = NA_real_, Highest_stock = NA_real_, Note = conditionMessage(e)))
+      Fired = NA_real_, Highest_stock = NA_real_, Unpaid_idle = FALSE, Note = conditionMessage(e)))
   }
   limits <- list(overtime_ratio = request$overtime_ratio_box, overtime_limit = request$overtime_box, subcontract_limit = request$subcontract_box)
   # Linear programming exactly as step 3 is set, so the same plan has the same cost on both pages.
@@ -100,7 +102,7 @@ ap_compare_ui <- function(id) {
       pp_help("The ranking uses whole workers. All plans go through the same cost calculation.",
         "If the regular time cost is a payroll, linear programming and transportation also pay the idle workers. Otherwise their idle time costs nothing.")),
     shiny::actionButton(ns("run"), "Compare plans", class = "btn-primary"),
-    shiny::uiOutput(ns("answer")), DT::DTOutput(ns("table")), shiny::uiOutput(ns("notes")))
+    shiny::uiOutput(ns("answer")), DT::DTOutput(ns("table")))
 }
 
 ap_compare_server <- function(id, request, reset = NULL) {
@@ -124,15 +126,22 @@ ap_compare_server <- function(id, request, reset = NULL) {
       if (is.null(value)) return(NULL)
       if (inherits(value, "error")) return(shiny::div(class = "alert alert-warning pp-gap", conditionMessage(value)))
       if (is.na(value$Whole[1])) return(shiny::div(class = "alert alert-warning pp-gap", "No method gives a feasible plan with whole workers."))
-      shiny::tagList(shiny::div(class = "pp-answer-main pp-gap", sprintf("%s has the lowest cost: %s %s.", value$Plan[1],
-        pp_tip_number(value$Whole[1]), outcome()$request$settings$currency)),
-        if (grepl("idle time allowed", value$Plan[1], fixed = TRUE) && !identical(outcome()$request$settings$regular_basis, "worker_day"))
-          shiny::p("The regular time cost is per unit, so this plan does not pay idle workers. Enter it per worker per day to include their pay."))
+      # A plan that keeps idle workers without pay is not a fair winner, so it is only mentioned.
+      possible <- which(!is.na(value$Whole))
+      paid <- possible[!value$Unpaid_idle[possible]]
+      best <- if (length(paid)) paid[1L] else possible[1L]
+      currency <- outcome()$request$settings$currency
+      shiny::tagList(shiny::div(class = "pp-answer-main pp-gap", sprintf("%s has the lowest cost: %s %s.", value$Plan[best],
+        pp_tip_number(value$Whole[best]), currency)),
+        if (value$Unpaid_idle[1L]) shiny::p(if (best > 1L) sprintf("%s looks cheaper (%s %s), but its idle workers are not paid.", value$Plan[1L], pp_tip_number(value$Whole[1L]), currency)
+          else "This plan does not pay its idle workers.", "The regular time cost is per unit. Enter it per worker per day to include their pay."))
     })
     table <- shiny::reactive({ value <- state(); shiny::req(value, !inherits(value, "error")); value })
     output$table <- DT::renderDT({
       value <- table()
       currency <- outcome()$request$settings$currency
+      failed <- is.na(value$Whole) & nzchar(value$Note)
+      value$Options[failed] <- paste("No result.", value$Note[failed])
       data <- value[c("Plan", "Options", "Whole", "Original", "Hired", "Fired", "Highest_stock")]
       for (field in c("Hired", "Fired", "Highest_stock")) data[[field]] <- ap_format_number(data[[field]])
       names(data) <- c("Plan", "How it is set", sprintf("Whole workers (%s)", currency), sprintf("Fractional workers (%s)", currency),
@@ -141,12 +150,6 @@ ap_compare_server <- function(id, request, reset = NULL) {
         options = list(dom = "t", ordering = FALSE, paging = FALSE, scrollX = TRUE,
           columnDefs = list(list(className = "dt-right", targets = 2:6)))), 3:4, 2)
     }, server = FALSE)
-    output$notes <- shiny::renderUI({
-      value <- table()
-      value <- value[nzchar(value$Note), , drop = FALSE]
-      if (nrow(value)) pp_more("Plans without a result", shiny::tags$ul(lapply(seq_len(nrow(value)), function(i)
-        shiny::tags$li(shiny::strong(value$Plan[i]), ": ", value$Note[i]))))
-    })
     table
   })
 }

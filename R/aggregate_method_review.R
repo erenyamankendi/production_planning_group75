@@ -62,7 +62,7 @@ ap_review_limits <- function(value, n, label) {
   rep_len(values, n)
 }
 
-ap_method_review_server <- function(id, data_bundle, period_data, reset = NULL) {
+ap_method_review_server <- function(id, data_bundle, period_data, reset = NULL, example = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     output$method_hint <- shiny::renderUI({
       shiny::req(input$method)
@@ -205,6 +205,24 @@ ap_method_review_server <- function(id, data_bundle, period_data, reset = NULL) 
     })
     choose_periods <- function(set) shiny::updateSelectizeInput(session, "change_periods", selected = as.character(set))
     shiny::observeEvent(input$use_critical, if (!is.null(plan_settings())) choose_periods(critical()$starts))
+    # The example also fills step 3. The critical months follow when its periods have arrived.
+    example_waiting <- shiny::reactiveVal(FALSE)
+    if (is.function(example)) shiny::observeEvent(example(), {
+      values <- ap_example()
+      for (field in names(values$limits)) shiny::updateTextInput(session, field, value = values$limits[[field]])
+      shiny::updateNumericInput(session, "overtime_ratio", value = 1)
+      set_families(values$families)
+      example_waiting(TRUE)
+    }, ignoreInit = TRUE)
+    shiny::observe({
+      shiny::req(example_waiting())
+      settings <- shiny::req(plan_settings())
+      values <- ap_example()
+      shiny::req(identical(as.numeric(settings$periods$demand), as.numeric(values$periods$Demand)),
+        isTRUE(all.equal(settings$k, values$values[["productivity"]])), settings$starting_inventory == values$values[["starting_inventory"]])
+      choose_periods(critical()$starts)
+      example_waiting(FALSE)
+    }, priority = -10)
     suggestion <- shiny::reactiveVal(NULL)
     shiny::observeEvent(input$suggest, {
       settings <- tryCatch(data_bundle(), error = identity)

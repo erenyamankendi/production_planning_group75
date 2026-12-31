@@ -494,6 +494,14 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
         return()
       }
       data[row, column] <- converted
+      # A text column becomes numeric once its last wrong value is corrected.
+      if (is.character(data[[column]]) && !identical(names(data)[column], input$period_column)) {
+        numbers <- suppressWarnings(as.numeric(data[[column]]))
+        if (any(!is.na(numbers)) && !any(is.na(numbers) & !is.na(data[[column]]) & nzchar(trimws(data[[column]])))) {
+          data[[column]] <- numbers
+          update_target(data, input$period_column, if (nzchar(input$target %||% "")) input$target else names(data)[column])
+        }
+      }
       rv$data <- data
       pp_show_cell(session, "table", info, data[[column]][row])
       rv$revision <- rv$revision + 1L
@@ -573,6 +581,8 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       if (!is.null(rv$import_error)) pp_stop(rv$import_error)
       if (!nrow(rv$data)) pp_stop("Choose a file, or add rows under Check or edit data.")
       if (is.null(input$target) || !input$target %in% names(rv$data) || !is.numeric(rv$data[[input$target]])) {
+        wrong <- pp_wrong_number(rv$data, input$period_column)
+        if (!is.null(wrong)) pp_stop(sprintf('Column %s is not numeric: row %d holds "%s". Correct it under Check or edit data.', wrong$column, wrong$row, wrong$value))
         comma <- names(rv$data)[vapply(rv$data, pp_comma_numbers, logical(1))]
         pp_stop(paste0("Choose a numeric series to forecast.", if (length(comma)) sprintf(paste(
           " Column %s holds numbers with a decimal comma (such as 10,5); set the CSV decimal mark to",
@@ -631,4 +641,17 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
     })
     bundle
   })
+}
+
+# The first value that keeps a mostly numeric column from being a number column, or NULL.
+pp_wrong_number <- function(data, period_column = NULL) {
+  for (name in setdiff(names(data), period_column)) {
+    values <- data[[name]]
+    if (!is.character(values)) next
+    values <- trimws(values)
+    filled <- !is.na(values) & nzchar(values)
+    wrong <- filled & is.na(suppressWarnings(as.numeric(values)))
+    if (any(wrong) && sum(wrong) < sum(filled) / 2) return(list(column = name, row = which(wrong)[1L], value = values[which(wrong)[1L]]))
+  }
+  NULL
 }

@@ -9,7 +9,11 @@ ap_example <- function() list(
   periods = data.frame(Period = c("January", "February", "March", "April", "May", "June"),
     Demand = c(1280, 640, 900, 1200, 2000, 1400), Working_days = c(20, 24, 18, 26, 22, 15)),
   values = c(starting_workforce = 300, starting_inventory = 500, ending_inventory = 600, productivity = 0.14653,
-    hiring = 500, firing = 1000, holding = 80, regular = 0, overtime = 150, subcontract = 200))
+    hiring = 500, firing = 1000, holding = 80, regular = 0, overtime = 150, subcontract = 200),
+  # Our own values for step 3. The starting 300 workers cannot cover the demand alone, so transportation needs both limits.
+  limits = c(overtime_limit = "200", subcontract_limit = "200"),
+  families = data.frame(family = c("Family A", "Family B"), setup_cost = c(120, 80), annual_usage = c(6000, 3000),
+    minimum = NA_real_, maximum = NA_real_, stringsAsFactors = FALSE))
 
 aggregate_planning_ui <- function(id) {
   ns <- shiny::NS(id)
@@ -22,8 +26,8 @@ aggregate_planning_ui <- function(id) {
       shiny::radioButtons(ns("source"), "Where does the demand come from?", inline = TRUE,
         c("Excel or CSV file" = "file", "Enter manually" = "manual", "Use Forecasting Result" = "forecast")),
       shiny::div(class = "pp-inline", shiny::actionButton(ns("example"), "Load an example", class = "btn-sm"),
-        pp_help("Fills steps 1 and 2 with the Densepack problem of Nahmias: six months, 300 workers and K = 0.14653.",
-          "The problem gives no payroll, overtime or subcontracting cost. The regular time cost is 0, and the overtime (150) and subcontracting (200) costs are our own example values.")),
+        pp_help("Fills all steps with the Densepack problem of Nahmias: six months, 300 workers and K = 0.14653.",
+          "The problem gives no payroll, overtime or subcontracting cost. The regular time cost is 0, and the overtime (150) and subcontracting (200) costs are our own example values. So are the limits (200 units per period) and the two product families in step 3.")),
       shiny::conditionalPanel("input.source === 'file'", ns = ns,
         shiny::div(class = "pp-source-bar pp-flat",
           shiny::selectInput(ns("library_file"), "File", c("No file selected" = ""), selectize = FALSE),
@@ -112,6 +116,7 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
     using_manual <- shiny::reactive(identical(input$source, "manual"))
     shiny::observeEvent(input$to_costs, shiny::updateTabsetPanel(session, "step", selected = "costs"))
     shiny::observeEvent(input$to_plan, shiny::updateTabsetPanel(session, "step", selected = "plan"))
+    example_loaded <- shiny::reactiveVal(0L)
     shiny::observeEvent(input$example, {
       example <- ap_example()
       shiny::updateRadioButtons(session, "source", selected = "manual")
@@ -122,7 +127,8 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
       shiny::updateTextInput(session, "days_unit", value = "days")
       shiny::updateTextAreaInput(session, "manual_periods", value = facility_table_text(example$periods))
       for (field in names(example$values)) shiny::updateNumericInput(session, field, value = example$values[[field]])
-      shiny::showNotification("The example is loaded. Open 3. Plan and click Run plan.", type = "message")
+      example_loaded(shiny::isolate(example_loaded()) + 1L)
+      shiny::showNotification("The example is loaded. Open 3. Plan and click Run plan.", type = "message", duration = 3)
     })
     # A negative value is reported where it was typed, before the plan is run.
     output$cost_check <- shiny::renderUI({
@@ -444,7 +450,7 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
       # Periods typed by hand keep the names of their own table.
       pp_show_cell(session, "period_preview", edit, periods()$period[edit$row])
     }, priority = 5)
-    review <- ap_method_review_server("methods", data_bundle = bundle, period_data = periods, reset = reset)
+    review <- ap_method_review_server("methods", data_bundle = bundle, period_data = periods, reset = reset, example = example_loaded)
     ap_compare_server("compare", attr(review, "request"), reset = reset)
     bundle
   })

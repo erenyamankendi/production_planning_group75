@@ -120,7 +120,8 @@ ap_results_plot <- function(plans, unit, difference = FALSE, expanded = FALSE) {
       axis.text = ggplot2::element_text(color = "#354656", size = ggplot2::rel(0.9)),
       axis.title.x = ggplot2::element_text(margin = ggplot2::margin(t = 8)),
       axis.title.y = ggplot2::element_text(margin = ggplot2::margin(r = 8)))
-  if (length(plans) > 1L) plot <- plot + ggplot2::facet_wrap(~plan, ncol = 2, scales = "fixed")
+  if (length(plans) > 1L) plot <- plot + ggplot2::facet_wrap(~plan, ncol = 2, scales = "fixed") +
+    ggplot2::theme(panel.spacing.x = ggplot2::unit(2.5, "lines"))
   plot
 }
 

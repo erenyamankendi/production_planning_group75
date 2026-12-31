@@ -127,6 +127,13 @@ summary { display: list-item; }
 .pp-chart-area .shiny-plot-output.recalculating:empty::before { content: "Drawing the chart..."; }
 .pp-chart-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--pp-muted); font-size: 13px; padding-top: 4px; }
 .pp-chart-foot .btn { margin-left: 8px; }
+/* Without a chart its place is folded to one line. The plot itself keeps its size, so the next chart is drawn correctly. */
+.pp-chart:has(> .pp-chart-area > .shiny-plot-output:empty:not(.recalculating)) { max-height: 74px; overflow: hidden; border: 1px dashed var(--pp-line); border-radius: 8px; }
+.pp-chart:has(> .pp-chart-area > .shiny-plot-output:empty:not(.recalculating)) .shiny-plot-output { border: 0; align-items: flex-start; padding-top: 24px; }
+.pp-chart:has(> .pp-chart-area > .shiny-plot-output:empty:not(.recalculating))::before { display: none; }
+/* A table without a result leaves no gap. */
+.datatables[style*="visibility: hidden"] { height: 0 !important; min-height: 0; overflow: hidden; }
+.pp-file-problem { color: #a33; font-weight: normal; font-size: 13px; }
 .pp-tip { position: absolute; z-index: 15; pointer-events: none; background: #fff; border: 1px solid var(--pp-line); border-radius: 8px;
   box-shadow: 0 4px 14px rgba(36, 56, 75, .2); padding: 8px 12px; font-size: 13px; white-space: nowrap; }
 .pp-tip > div { display: flex; justify-content: space-between; gap: 16px; }
