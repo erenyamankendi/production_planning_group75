@@ -386,8 +386,12 @@ pp_smoothing <- function(y, method = "ses", parameter_mode = "manual",
       parameters <- c(alpha = candidates[which.min(scores)])
       optimization <- min(scores)
     } else {
-      fits <- lapply(c(0.1, 0.5, 0.9), function(start) {
-        tryCatch(stats::optim(rep(start, number), objective, method = "L-BFGS-B",
+      # The error surface can have several low points, so the search also starts from the best points of a grid.
+      grid <- as.matrix(expand.grid(rep(list(c(0, 0.1, 0.3, 0.6, 1)), number)))
+      grid <- grid[order(apply(grid, 1L, objective))[1:6], , drop = FALSE]
+      starts <- c(lapply(c(0.1, 0.5, 0.9), rep, number), lapply(seq_len(nrow(grid)), function(i) unname(grid[i, ])))
+      fits <- lapply(starts, function(start) {
+        tryCatch(stats::optim(start, objective, method = "L-BFGS-B",
                               lower = rep(0, number), upper = rep(1, number)), error = function(e) NULL)
       })
       fits <- Filter(function(fit) !is.null(fit) && fit$convergence == 0 &&
@@ -544,6 +548,10 @@ pp_box_jenkins <- function(y, family = "arima", p = 1L, d = 1L, q = 1L,
      Seasonal_search = seasonal_search))
   label <- if (family == "auto_arima") "Auto ARIMA" else "ARIMA"
   notes <- c(captured, "Historical fitted accuracy uses parameters estimated on the sample. Prediction intervals are model-based and do not guarantee coverage.")
+  ma_terms <- stats::coef(model)[grepl("^ma[0-9]+$", names(stats::coef(model)))]
+  if (length(ma_terms) && min(Mod(polyroot(c(1, ma_terms)))) < 1.01) notes <- c(notes,
+    "The moving average part is at the edge of its allowed range (not invertible), so other coefficients can fit almost equally well and the forecast is uncertain. Try a smaller q or d.")
+  if (family == "arima" && isTRUE(include_constant) && order[["d"]] == 2L) notes <- c(notes, "A constant is not used when d = 2.")
   if (family == "auto_arima") notes <- c(notes, "Automatic selection minimizes AICc within the displayed search limits; it does not guarantee the lowest future forecast error.")
   if (is.finite(ljung) && ljung < 0.05) notes <- c(notes, "Residual autocorrelation remains significant in the Ljung-Box check; review the model specification.")
   pp_result(label, y, fitted, as.numeric(predictions$mean[1]), parameters,

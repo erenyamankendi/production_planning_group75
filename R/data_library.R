@@ -18,6 +18,15 @@ pp_guess_use <- function(data) {
   "forecasting"
 }
 
+# The first worksheet that holds data of this section, or the first one when none does.
+pp_pick_sheet <- function(path, name, sheets, use) {
+  if (length(sheets) > 1L) for (sheet in sheets) {
+    data <- tryCatch(pp_read_dataset(path, name, sheet = sheet), error = function(e) NULL)
+    if (identical(pp_guess_use(data), use)) return(sheet)
+  }
+  sheets[1L]
+}
+
 pp_library_inspect <- function(path, name) {
   tryCatch({
     sheets <- if (tolower(tools::file_ext(name)) == "xlsx") readxl::excel_sheets(path) else NA_character_

@@ -20,8 +20,9 @@ loc_finite <- function(values) {
   values
 }
 
+# Decimal inputs such as 1.1 x 2600 put equal costs a few rounding units apart, so the comparison is relative.
 loc_equal <- function(a, b) {
-  abs(a - b) <= .Machine$double.eps * pmax(abs(a), abs(b))
+  abs(a - b) <= 1e-12 * pmax(abs(a), abs(b))
 }
 
 loc_ranks <- function(values, decreasing = FALSE) {

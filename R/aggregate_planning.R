@@ -4,6 +4,13 @@ ap_cost_labels <- c(hiring = "Hiring cost per worker", firing = "Firing cost per
                     overtime = "Overtime premium per planning unit",
                     subcontract = "Subcontracting cost per planning unit")
 
+# Densepack (Nahmias, aggregate planning): demand, working days, workforce, inventories, hiring, firing and holding.
+ap_example <- function() list(
+  periods = data.frame(Period = c("January", "February", "March", "April", "May", "June"),
+    Demand = c(1280, 640, 900, 1200, 2000, 1400), Working_days = c(20, 24, 18, 26, 22, 15)),
+  values = c(starting_workforce = 300, starting_inventory = 500, ending_inventory = 600, productivity = 0.14653,
+    hiring = 500, firing = 1000, holding = 80, regular = 0, overtime = 150, subcontract = 200))
+
 aggregate_planning_ui <- function(id) {
   ns <- shiny::NS(id)
   number <- function(field, label, ...) shiny::numericInput(ns(field), label, NA_real_, min = 0, ...)
@@ -14,6 +21,9 @@ aggregate_planning_ui <- function(id) {
     shiny::div(class = "pp-panel",
       shiny::radioButtons(ns("source"), "Where does the demand come from?", inline = TRUE,
         c("Excel or CSV file" = "file", "Enter manually" = "manual", "Use Forecasting Result" = "forecast")),
+      shiny::div(class = "pp-inline", shiny::actionButton(ns("example"), "Load an example", class = "btn-sm"),
+        pp_help("Fills steps 1 and 2 with the Densepack problem of Nahmias: six months, 300 workers and K = 0.14653.",
+          "The problem gives no payroll, overtime or subcontracting cost. The regular time cost is 0, and the overtime (150) and subcontracting (200) costs are our own example values.")),
       shiny::conditionalPanel("input.source === 'file'", ns = ns,
         shiny::div(class = "pp-source-bar pp-flat",
           shiny::selectInput(ns("library_file"), "File", c("No file selected" = ""), selectize = FALSE),
@@ -72,7 +82,8 @@ aggregate_planning_ui <- function(id) {
       shiny::radioButtons(ns("regular_basis"), "Regular time cost is entered", inline = TRUE,
         c("Per planning unit" = "unit", "Per worker per day (payroll)" = "worker_day")),
       shiny::textOutput(ns("regular_note")),
-      pp_help("The overtime premium is added to the regular time cost of each unit.")),
+      pp_help("The overtime premium is added to the regular time cost of each unit."),
+      shiny::uiOutput(ns("cost_check"))),
     next_step("to_plan", "Next: plan"))
 
   shiny::tagList(
@@ -101,6 +112,25 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
     using_manual <- shiny::reactive(identical(input$source, "manual"))
     shiny::observeEvent(input$to_costs, shiny::updateTabsetPanel(session, "step", selected = "costs"))
     shiny::observeEvent(input$to_plan, shiny::updateTabsetPanel(session, "step", selected = "plan"))
+    shiny::observeEvent(input$example, {
+      example <- ap_example()
+      shiny::updateRadioButtons(session, "source", selected = "manual")
+      shiny::updateRadioButtons(session, "productivity_mode", selected = "manual")
+      shiny::updateRadioButtons(session, "regular_basis", selected = "unit")
+      shiny::updateRadioButtons(session, "ending_mode", selected = "minimum")
+      for (field in c("planning_unit", "demand_unit")) shiny::updateTextInput(session, field, value = "units")
+      shiny::updateTextInput(session, "days_unit", value = "days")
+      shiny::updateTextAreaInput(session, "manual_periods", value = facility_table_text(example$periods))
+      for (field in names(example$values)) shiny::updateNumericInput(session, field, value = example$values[[field]])
+      shiny::showNotification("The example is loaded. Open 3. Plan and click Run plan.", type = "message")
+    })
+    # A negative value is reported where it was typed, before the plan is run.
+    output$cost_check <- shiny::renderUI({
+      boxes <- c(starting_workforce = "Starting workforce", starting_inventory = "Starting inventory",
+        ending_inventory = "Ending inventory target", productivity = "K", ap_cost_labels)
+      wrong <- boxes[vapply(names(boxes), function(field) isTRUE(input[[field]] < 0), logical(1))]
+      if (length(wrong)) shiny::div(class = "alert alert-danger", sprintf("These values cannot be negative: %s.", paste(wrong, collapse = ", ")))
+    })
     transferred <- shiny::reactiveVal(NULL)
     pending <- shiny::reactiveVal(NULL)
     forecast_rows <- shiny::reactiveVal(NULL)
@@ -210,8 +240,9 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
     })
     output$worksheet_ui <- shiny::renderUI({
       sheets <- worksheets()
-      if (length(sheets)) shiny::selectInput(session$ns("worksheet"), "Excel worksheet", sheets)
+      if (length(sheets)) shiny::selectInput(session$ns("worksheet"), "Excel worksheet", sheets, default_sheet())
     })
+    default_sheet <- shiny::reactive(pp_pick_sheet(source_file()$datapath, source_file()$name, worksheets(), "aggregate"))
     file_data <- shiny::reactive({
       file <- source_file()
       if (is.null(file)) return(NULL)
@@ -220,7 +251,7 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
           sheets <- worksheets()
           if (!length(sheets)) pp_stop("The Excel worksheets could not be read.")
           sheet <- input$worksheet
-          if (is.null(sheet) || !sheet %in% sheets) sheet <- sheets[1L]
+          if (is.null(sheet) || !sheet %in% sheets) sheet <- default_sheet()
           pp_read_dataset(file$datapath, file$name, sheet = sheet)
         } else {
           pp_read_dataset(file$datapath, file$name, separator = input$separator, decimal = input$decimal)

@@ -348,10 +348,12 @@ facility_layout_server <- function(id, library = NULL, reset = NULL) {
       shiny::req(!is.null(result))
       candidates <- result$candidates
       candidates$selected <- ifelse(candidates$selected, "Applied", "")
+      candidates[4:6] <- lapply(candidates[4:6], ap_format_number)
       names(candidates) <- c("Iteration", "Department 1", "Department 2", "Starting cost",
                              "Cost after exchange", "Saving", "Decision")
       DT::datatable(candidates, rownames = FALSE, selection = "none", class = "compact stripe",
-                    options = list(ordering = FALSE, scrollX = TRUE, pageLength = 25, dom = if (nrow(candidates) > 25L) "tp" else "t")) |>
+                    options = list(ordering = FALSE, scrollX = TRUE, pageLength = 25, dom = if (nrow(candidates) > 25L) "tp" else "t",
+                      columnDefs = list(list(className = "dt-right", targets = 3:5)))) |>
         DT::formatStyle("Decision", target = "row", backgroundColor = DT::styleEqual("Applied", "#dcebf5"), fontWeight = DT::styleEqual("Applied", "bold"))
     }, server = TRUE)
     list(from_to = from_to, assignment = assignment, craft = craft, corelap = corelap)

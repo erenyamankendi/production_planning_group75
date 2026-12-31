@@ -249,5 +249,9 @@ local({
   stopifnot(coincident$euclidean$converged)
   points$load[] <- 0
   must_fail(loc_single_facility(points))
+  # Equal decimal costs: 840 + 1.1 x 2600 = 60 + 1.4 x 2600 = 3700.
+  stopifnot(identical(loc_break_even(c("A", "B"), c(840, 60), c(1.1, 1.4), 2600)$cheapest, c("A", "B")))
+  nothing <- matrix(0, 2, 2, dimnames = list(c("A", "B"), c("A", "B")))
+  stopifnot(!any(fl_from_to(nothing, nothing)$largest))
   cat("PASS weighted-median ranges, cumulative weights and Weiszfeld convergence from the gravity start.\n")
 })

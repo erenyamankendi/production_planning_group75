@@ -109,6 +109,7 @@ observation to the table and plot without refitting: moving averages and
 simple exponential smoothing stay flat, Holt adds τ slopes, seasonal methods
 use the factor of each later period's season, and Box-Jenkins models give
 multi-step forecasts with 95% prediction intervals.
+**Load example data** opens a small series for a first look.
 With a date period column, seasonal methods start from the cycle of the
 calendar interval (for example 12 for monthly data). Methods for stationary
 series add a note when the data have a clear trend.
@@ -168,7 +169,7 @@ Overtime units cost the regular time cost plus the overtime premium.
 | Chase | Workforce follows net demand each period. Whole workers use the netting rule W = ceiling((net demand - carried stock) / (K x days)). |
 | Level | One workforce: the largest cumulative net demand to cumulative capacity ratio. |
 | Mixed | The workforce changes only in the selected periods. Each level is the smallest that covers cumulative net demand until the next change, after the stock carried in. |
-| Linear programming | Minimum cost plan with optional overtime, idle time and subcontracting limits. |
+| Linear programming | Minimum cost plan with optional overtime, idle time and subcontracting limits. Compare plans shows it as set in step 3 and with idle time allowed. |
 | Transportation | Regular time, overtime and subcontracting of each period as sources: north-west corner, cheapest cell first and the verified minimum cost plan. |
 | Disaggregation | Square-root rule split among product families, with optional bounds. |
 
@@ -264,7 +265,9 @@ Run `Rscript --vanilla tests/run_facilities.R` for the Assignment 4 numerical
 references and `Rscript --vanilla tests/run_facility_integration.R` for Shiny
 input changes and validation. `Rscript --vanilla tests/run_facility_files.R`
 checks the Excel files of both facility sections, CORELAP and the drawing scores
-against worked examples of the course.
+against worked examples of the course, as does
+`tests/run_facility_course.R`. `tests/run_integration.R` runs all nine
+forecasting methods on the example series.
 
 - `app.R`: common application navigation and module wiring.
 - `R/app_shell.R`: start page, side menu, Reset and the list of features added by the group.
@@ -282,4 +285,3 @@ against worked examples of the course.
 
 Before publishing, regenerate `manifest.json` with `rsconnect::writeManifest()`
 from this application directory and verify the deployed app on Connect Cloud.
-Exclude the parent workspace's local package library from version control.

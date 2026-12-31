@@ -9,7 +9,7 @@ ap_chart_note <- function(difference) {
   "Net demand subtracts starting inventory and adds the ending inventory target to the last period."
 }
 
-# Screen text for one numeric column: up to 7 significant digits and no padded zeros, so a rank reads 1
+# Screen text for one numeric column: up to 7 significant digits and 4 decimals, no padded zeros, so a rank reads 1
 # (not 1.000000) and 30 workers read 30 (not 30.00000). Solver residue far below the column's scale
 # (for example 5.7e-14 next to stocks in the hundreds) is shown as 0.
 ap_format_number <- function(x) {
@@ -20,6 +20,7 @@ ap_format_number <- function(x) {
   out[finite] <- vapply(x[finite], function(value) {
     if (abs(value) <= 1e-9 * scale) return("0")
     value <- signif(value, 7)
+    if (abs(value) >= 0.001) value <- round(value, 4)
     scientific <- abs(value) < 1e-4 || abs(value) >= 1e15
     format(value, digits = 7, big.mark = if (scientific) "" else ",", scientific = scientific, trim = TRUE, drop0trailing = TRUE)
   }, character(1))
@@ -113,7 +114,7 @@ ap_results_plot <- function(plans, unit, difference = FALSE, expanded = FALSE) {
     ggplot2::scale_y_continuous(labels = format_axis,
       expand = ggplot2::expansion(mult = if (show_gap_labels) 0.12 else 0.05)) +
     ggplot2::labs(x = "Period") +
-    ggplot2::theme_minimal(base_size = if (expanded) 17 else 13) +
+    ggplot2::theme_minimal(base_size = if (expanded) 19 else 15) +
     ggplot2::theme(panel.grid.minor = ggplot2::element_blank(),
       legend.position = "bottom", strip.text = ggplot2::element_text(face = "bold"),
       axis.text = ggplot2::element_text(color = "#354656", size = ggplot2::rel(0.9)),
@@ -233,7 +234,7 @@ ap_results_server <- function(input, output, session, current) {
   output$plan_chart_note <- shiny::renderText(ap_chart_note(isTRUE(input$show_difference)))
   pp_chart_server(input, output, session, "plan_plot", "Cumulative production and net demand", function(size) {
     info <- comparison()
-    ap_results_plot(info$plans, info$settings$unit, difference = isTRUE(input$show_difference), expanded = size > 12)
+    ap_results_plot(info$plans, info$settings$unit, difference = isTRUE(input$show_difference), expanded = size > 15)
   }, function(x, panel) {
     plans <- comparison()$plans
     rows <- (if (!is.null(panel) && panel %in% names(plans)) plans[[panel]] else plans[[1L]])$rows

@@ -140,7 +140,9 @@ ap_method_review_server <- function(id, data_bundle, period_data, reset = NULL) 
     compare_request <- shiny::reactive({
       box <- function(value, default) if (is.null(value)) default else value
       list(settings = data_bundle(), overtime_ratio_box = box(input$overtime_ratio, 1), overtime_box = box(input$overtime_limit, "0"),
-        subcontract_box = box(input$subcontract_limit, "0"))
+        subcontract_box = box(input$subcontract_limit, "0"),
+        lp_step3 = list(allow_overtime = isTRUE(input$allow_overtime), allow_idle = isTRUE(input$allow_idle),
+          allow_subcontract = isTRUE(input$allow_subcontract), idle_cost = if (isTRUE(input$allow_idle)) input$idle_cost else 0))
     })
 
     # Idle time: with a payroll per worker-day, one unit of unused capacity costs payroll / K.

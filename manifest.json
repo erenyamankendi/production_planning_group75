@@ -2516,7 +2516,7 @@
   },
   "files": {
     "R/aggregate_compare.R": {
-      "checksum": "7943de8f17db1c7ec3e7346a422e5915"
+      "checksum": "efac55672316d3f6290e40d007b01f40"
     },
     "R/aggregate_disaggregation.R": {
       "checksum": "e5dc3f3d371b0e347a39543879c84dad"
@@ -2528,16 +2528,16 @@
       "checksum": "74b568e3d8c87d201e030f0fa1460f92"
     },
     "R/aggregate_method_review.R": {
-      "checksum": "711fa765c7eafbd6a23466f6ccdd0a7c"
+      "checksum": "0a065584b79ed5d155f05c01e3f2e97e"
     },
     "R/aggregate_methods.R": {
       "checksum": "4da8104fd7bf1b82f624d58e153bf4fe"
     },
     "R/aggregate_planning.R": {
-      "checksum": "7f1678c43b2038bbdc6d3d935e20ebf8"
+      "checksum": "f24b94a30560aaf3b733ce892b2b5436"
     },
     "R/aggregate_results.R": {
-      "checksum": "4ee52055950cecea2cfc933174f55631"
+      "checksum": "f44242685beb4db07c5faa7aa9e92ff8"
     },
     "R/aggregate_rounding.R": {
       "checksum": "3ebb1fe231b99d204ae05ad041b2fb91"
@@ -2546,19 +2546,19 @@
       "checksum": "f20ede4a96a214ca0a725cf1b6b0bae5"
     },
     "R/app_shell.R": {
-      "checksum": "91a2b2836ebfba2fcaa551b728c3a683"
+      "checksum": "e76846b71ca0a54faac396027768449f"
     },
     "R/box_jenkins.R": {
       "checksum": "844fca6a7a0b9639604bffc580f8b132"
     },
     "R/chart_tools.R": {
-      "checksum": "48a823862b7866de319c64d8c40fe6b2"
+      "checksum": "1df53017a0dfc5d015c7170d2dad0cfb"
     },
     "R/data_editor.R": {
       "checksum": "8141c3979106df3defa8bd74abacf5d7"
     },
     "R/data_library.R": {
-      "checksum": "ef05e20720d4d0ef9c3b0567c20735ef"
+      "checksum": "0b0117233ac08e7a33adc40f003451a8"
     },
     "R/data_management.R": {
       "checksum": "9d70029d8198ca430c12aaaf9b374e4b"
@@ -2579,34 +2579,34 @@
       "checksum": "df9fdc161b1571cdee7ab295ad7c8c61"
     },
     "R/facility_layout.R": {
-      "checksum": "f09edeb3fd02425e27125094cea01bb2"
+      "checksum": "00253c8342ea9fdd0c880382eeda71a4"
     },
     "R/facility_layout_core.R": {
-      "checksum": "80a61ace0929a40688f321b731f04fe9"
+      "checksum": "16924594b87fcb9906484309a44c80dd"
     },
     "R/facility_location.R": {
       "checksum": "7873a21adf5a7f50a9d24fc08916650e"
     },
     "R/facility_location_core.R": {
-      "checksum": "da6945e1ff0dec93343a849b95ffca5e"
+      "checksum": "7bb0b9990b5889f054979fac0bb9d6be"
     },
     "R/forecast_compare.R": {
-      "checksum": "88e44b8adbb73c99736aedd93f177d06"
+      "checksum": "9aad316a89c6273646cf26a3713f38b8"
     },
     "R/forecast_core.R": {
-      "checksum": "19eb35df7000434450b0aec08932840c"
+      "checksum": "3ecefaad9cc93e3644f91453573f1d3b"
     },
     "R/forecast_helpers.R": {
       "checksum": "fef25c992a20690059f19bf5223b8df2"
     },
     "R/forecasting.R": {
-      "checksum": "f624792374e9af2ccc932099a004e4a0"
+      "checksum": "763226e02ac68ecef46ba0781b3edf81"
     },
     "R/holt.R": {
       "checksum": "9a076ce0570e97c6aa805a00bc07d48d"
     },
     "R/inventory.R": {
-      "checksum": "a2580a995a72040328e9a24af6247cc8"
+      "checksum": "a1967f8decaab8003fddf958837fd5b8"
     },
     "R/inventory_core.R": {
       "checksum": "fa539c71c249c2c8880f5d419bdafdfc"
@@ -2636,7 +2636,7 @@
       "checksum": "b3dc7ef3847deb172ec15eaabccb1043"
     },
     "README.md": {
-      "checksum": "c0916c9ff22aaaccc14dd32cf2807c62"
+      "checksum": "8eef79e2a4d848fe6cbbbafde7030ab6"
     },
     "app.R": {
       "checksum": "33da6cdbdc9b59a5ef69cf4bf8fa79a3"

@@ -71,15 +71,22 @@ ap_compare_plans <- function(request) {
       Fired = NA_real_, Highest_stock = NA_real_, Note = conditionMessage(e)))
   }
   limits <- list(overtime_ratio = request$overtime_ratio_box, overtime_limit = request$overtime_box, subcontract_limit = request$subcontract_box)
+  # Linear programming exactly as step 3 is set, so the same plan has the same cost on both pages.
+  chosen <- request$lp_step3
+  free <- list(allow_overtime = TRUE, allow_subcontract = TRUE, allow_idle = TRUE,
+    idle_cost = if (payroll) settings$costs[["regular"]] else 0)
+  as_set <- !is.null(chosen) && (!chosen$allow_idle || !isTRUE(all.equal(chosen$idle_cost, free$idle_cost, tolerance = 1e-3)))
+  allowed <- c("overtime", "idle time", "subcontracting")[c(chosen$allow_overtime, chosen$allow_idle, chosen$allow_subcontract)]
   table <- rbind(
     run("chase", "Chase", "Workforce follows demand"),
     run("level", "Level", "One workforce level"),
     run("mixed", "Mixed, critical months", paste("Changes in", names_of(critical)), critical),
     if (!is.null(best) && !identical(as.integer(best), as.integer(critical))) run("mixed", "Mixed, best periods", paste("Changes in", names_of(best)), best),
+    if (as_set) run("lp", "Linear programming", sprintf("Workforce can change. As set in step 3: %s.",
+      if (length(allowed)) paste("with", paste(allowed, collapse = ", ")) else "no overtime, idle time or subcontracting"), extra = c(limits, chosen)),
     # The same resources as the transportation plan, so the two costs can be compared.
-    run("lp", "Linear programming", "Workforce can change. Idle time is allowed. Uses the overtime and subcontracting limits of step 3.",
-      extra = c(limits, list(allow_overtime = TRUE, allow_subcontract = TRUE, allow_idle = TRUE,
-        idle_cost = if (payroll) settings$costs[["regular"]] else 0))),
+    run("lp", if (as_set) "Linear programming, idle time allowed" else "Linear programming", "Workforce can change. Idle time is allowed. Uses the overtime and subcontracting limits of step 3.",
+      extra = c(limits, free)),
     run("transport_optimal", "Transportation, minimum cost", "Workforce stays at the starting level. Uses the overtime and subcontracting limits of step 3.",
       extra = c(limits, list(allow_overtime = TRUE, allow_subcontract = TRUE))))
   # Rank by the plan that can be used in practice: whole workers.
@@ -117,8 +124,10 @@ ap_compare_server <- function(id, request, reset = NULL) {
       if (is.null(value)) return(NULL)
       if (inherits(value, "error")) return(shiny::div(class = "alert alert-warning pp-gap", conditionMessage(value)))
       if (is.na(value$Whole[1])) return(shiny::div(class = "alert alert-warning pp-gap", "No method gives a feasible plan with whole workers."))
-      shiny::div(class = "pp-answer-main pp-gap", sprintf("%s has the lowest cost: %s %s.", value$Plan[1],
-        pp_tip_number(value$Whole[1]), outcome()$request$settings$currency))
+      shiny::tagList(shiny::div(class = "pp-answer-main pp-gap", sprintf("%s has the lowest cost: %s %s.", value$Plan[1],
+        pp_tip_number(value$Whole[1]), outcome()$request$settings$currency)),
+        if (grepl("idle time allowed", value$Plan[1], fixed = TRUE) && !identical(outcome()$request$settings$regular_basis, "worker_day"))
+          shiny::p("The regular time cost is per unit, so this plan does not pay idle workers. Enter it per worker per day to include their pay."))
     })
     table <- shiny::reactive({ value <- state(); shiny::req(value, !inherits(value, "error")); value })
     output$table <- DT::renderDT({

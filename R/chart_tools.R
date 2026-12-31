@@ -28,9 +28,9 @@ pp_chart_server <- function(input, output, session, id, title, draw, describe) {
         lapply(seq_along(info$lines), function(i) shiny::div(shiny::span(names(info$lines)[i]), shiny::strong(info$lines[[i]])))))
   })
   large <- paste0(id, "_large")
-  output[[id]] <- shiny::renderPlot(draw(12))
+  output[[id]] <- shiny::renderPlot(draw(15))
   output[[paste0(id, "_tip")]] <- tip(id)
-  output[[large]] <- shiny::renderPlot(draw(16))
+  output[[large]] <- shiny::renderPlot(draw(19))
   output[[paste0(large, "_tip")]] <- tip(large)
   shiny::observeEvent(input[[paste0(id, "_expand")]], shiny::showModal(shiny::tagAppendAttributes(
     shiny::modalDialog(title = title, pp_chart_plot(session$ns, large, "70vh"), easyClose = TRUE, size = "l",

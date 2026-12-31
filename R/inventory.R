@@ -322,9 +322,10 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       if (tolower(tools::file_ext(source_file()$name)) != "xlsx") return(character())
       tryCatch(readxl::excel_sheets(source_file()$datapath), error = function(e) character())
     })
+    default_sheet <- shiny::reactive(pp_pick_sheet(source_file()$datapath, source_file()$name, worksheets(), "inventory"))
     output$worksheet_ui <- shiny::renderUI({
       sheets <- worksheets()
-      if (length(sheets) > 1L) shiny::selectInput(ns("worksheet"), "Excel worksheet", sheets)
+      if (length(sheets) > 1L) shiny::selectInput(ns("worksheet"), "Excel worksheet", sheets, default_sheet())
     })
     file_items <- shiny::reactive({
       shiny::req(source_file())
@@ -333,7 +334,7 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
         sheet <- NULL
         if (tolower(tools::file_ext(source_file()$name)) == "xlsx") {
           if (!length(sheets)) inv_stop("The Excel worksheets could not be read.")
-          sheet <- if (!is.null(input$worksheet) && input$worksheet %in% sheets) input$worksheet else sheets[1L]
+          sheet <- if (!is.null(input$worksheet) && input$worksheet %in% sheets) input$worksheet else default_sheet()
         }
         inv_read_items(source_file()$datapath, source_file()$name, sheet)
       }, error = identity)
@@ -512,8 +513,8 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       if (r$lead_time_years == 0) {
         return(sprintf("Order %s units when the stock runs out (zero lead time); this happens about every %s.", fmt(r$q), time_text(r$cycle_years)))
       }
-      sprintf("Order %s units when the inventory position falls to %s units; this happens about every %s.",
-        fmt(r$q), fmt(r$r), time_text(r$cycle_years))
+      sprintf("Order %s units when the inventory position falls to %s %s; this happens about every %s.",
+        fmt(r$q), fmt(r$r), if (r$r == 1) "unit" else "units", time_text(r$cycle_years))
     }
     eoq_policy <- shiny::reactive({
       r <- available(eoq())

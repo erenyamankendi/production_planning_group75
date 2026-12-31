@@ -29,7 +29,7 @@ forecasting_method_controls <- function(ns, method) {
   season_length <- shiny::numericInput(ns("period"), "Season length", 4, min = 2, step = 1)
   start_season <- shiny::numericInput(ns("start_phase"), "Season of the first observation", 1, min = 1, step = 1)
   season_help <- pp_help("Season length is the number of periods in one cycle: 4 for quarters, 12 for months.",
-    "With a date column it starts from the calendar interval of the data.",
+    "With a date column it starts from the calendar interval of the data. Otherwise the app suggests the length at which the series repeats most clearly; check it against what you know.",
     "Season of the first observation gives the first row's place in that cycle.")
   season_type <- shiny::selectInput(ns("season_type"), "Seasonality",
     c("Multiplicative" = "multiplicative", "Additive (added by Group 75)" = "additive"))
@@ -174,18 +174,19 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
       # season length survives later cell edits of the same data; numeric periods and row order keep it too.
       season_source <- shiny::reactive({
         data <- tryCatch(data_bundle(), error = function(e) NULL)
-        if (is.null(data) || is.null(data$calendar)) NULL else list(calendar = data$calendar, upload = data$upload)
+        if (is.null(data) || is.null(data$calendar)) NULL else list(calendar = data$calendar, upload = data$upload, name = data$name)
       })
+      season_default <- function() tryCatch(pp_season_length(data_bundle()), error = function(e) NA_real_)
       applied_source <- NULL
       pp_on_reset(reset, function() {
-        cycle <- if (is.null(season_source())) NA_real_ else pp_calendar_cycle(season_source()$calendar)
+        cycle <- if (is.null(season_source())) NA_real_ else season_default()
         if (!is.na(cycle)) shiny::updateNumericInput(session, "period", value = cycle)
       })
       shiny::observeEvent(season_source(), {
         source <- season_source()
         if (identical(source, applied_source)) return()
         applied_source <<- source
-        cycle <- pp_calendar_cycle(source$calendar)
+        cycle <- season_default()
         if (!is.na(cycle) && !identical(as.numeric(input$period), cycle)) shiny::updateNumericInput(session, "period", value = cycle)
       })
     }
@@ -381,9 +382,11 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
     })
     output$forecast_table <- DT::renderDT({
       frame <- forecast_frame()
+      # Open on the page with the first future forecast.
+      first <- length(ready()$actual)
       DT::formatRound(DT::datatable(frame, rownames = FALSE,
         colnames = c("Period", "Actual", "Forecast", "Error", "Lower 95%", "Upper 95%"),
-        options = list(pageLength = 10, dom = "tp", scrollX = TRUE, order = list())), c("Actual", "Forecast", "Error", "Lower", "Upper"), 4)
+        options = list(pageLength = 10, displayStart = 10L * (first %/% 10L), dom = "tp", scrollX = TRUE, order = list())), c("Actual", "Forecast", "Error", "Lower", "Upper"), 4)
     }, server = FALSE)
     pp_chart_server(input, output, session, "forecast_plot", "Forecast", function(size) {
       frame <- forecast_frame()
@@ -467,7 +470,7 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
       long <- do.call(rbind, lapply(columns, function(name) data.frame(Position = components$Position, Component = name, Value = components[[name]])))
       long$Component <- factor(long$Component, levels = intersect(c("Actual", "Trend", "Seasonal", "Adjusted", "Remainder"), columns))
       ggplot2::ggplot(long, ggplot2::aes(Position, Value)) + ggplot2::geom_line(na.rm = TRUE) +
-        ggplot2::facet_wrap(~Component, scales = "free_y", ncol = 2) + ggplot2::theme_minimal() +
+        ggplot2::facet_wrap(~Component, scales = "free_y", ncol = 2) + ggplot2::theme_minimal(base_size = 15) +
         ggplot2::labs(x = "Period", y = NULL)
     })
     output$regression_plot <- shiny::renderPlot({
@@ -563,6 +566,26 @@ pp_calendar_cycle <- function(unit) {
   if (length(unit) == 1L && unit %in% names(cycles)) cycles[[unit]] else NA_real_
 }
 
+# Season length suggested by the series when its periods have no calendar: the clear peak of the
+# autocorrelation after a straight trend is removed. NA when there is no such peak.
+pp_guess_season <- function(y) {
+  n <- length(y)
+  if (!is.numeric(y) || n < 8L || any(!is.finite(y))) return(NA_real_)
+  detrended <- stats::residuals(stats::lm(y ~ seq_len(n)))
+  if (stats::sd(detrended) <= 1e-9 * max(1, abs(mean(y)))) return(NA_real_)
+  longest <- min(24L, n %/% 2L)
+  r <- as.numeric(stats::acf(detrended, lag.max = min(longest + 1L, n - 1L), plot = FALSE)$acf)[-1L]
+  lags <- 2:min(longest, length(r) - 1L)
+  peak <- lags[r[lags] > r[lags - 1L] & r[lags] > r[lags + 1L] & r[lags] > max(0.3, 2 / sqrt(n))]
+  # A season of 4 also peaks at 8 and 12, so the shortest of the clear peaks is taken.
+  if (length(peak)) as.numeric(min(peak[r[peak] >= 0.8 * max(r[peak])])) else NA_real_
+}
+
+pp_season_length <- function(data) {
+  cycle <- pp_calendar_cycle(data$calendar)
+  if (is.na(cycle) && identical(data$calendar, "period")) pp_guess_season(data$y) else cycle
+}
+
 forecasting_ui <- function(id, data_ui = NULL) {
   ns <- shiny::NS(id)
   methods <- pp_catalog()
@@ -582,15 +605,30 @@ forecasting_ui <- function(id, data_ui = NULL) {
     if (!is.null(data_ui)) shiny::div(class = "pp-panel pp-source-bar",
       shiny::selectInput(ns("library_file"), "Data source", c("Enter rows manually" = ""), selectize = FALSE),
       pp_more("Add another file", shiny::fileInput(ns("file"), NULL, accept = c(".xlsx", ".csv"))),
+      shiny::div(class = "pp-source-end", shiny::actionButton(ns("example"), "Load example data", class = "btn-sm")),
       data_ui),
     shiny::tabsetPanel(id = ns("step"),
       shiny::tabPanel("Forecast", value = "forecast", forecast),
       shiny::tabPanel(shiny::tagList("Compare methods", pp_extra_mark()), value = "compare", forecast_compare_ui(ns("compare")))))
 }
 
+# Example for a first look: six years of quarterly demand with a trend and a season (made-up numbers).
+pp_example_demand <- function() {
+  demand <- round((200 + 4 * 1:24) * c(0.85, 1.05, 1.25, 0.85) + c(3, -5, 2, 6, -4, 1, 5, -2, -6, 4, 0, 3, 2, -1, -4, 5, 1, 6, -3, -2, 4, 0, -5, 2))
+  data.frame(Period = 1:24, Demand = demand)
+}
+
 forecasting_server <- function(id, data_bundle, send_forecast = NULL, library = NULL, reset = NULL, send_inventory = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     if (!is.null(library)) pp_source_server(input, session, library, "forecasting", empty = "Enter rows manually")
+    if (!is.null(library)) shiny::observeEvent(input$example, {
+      known <- Filter(function(file) file$name == "example_demand.csv", library$files())
+      if (length(known)) return(library$activate("forecasting", known[[1L]]$id))
+      path <- tempfile(fileext = ".csv")
+      utils::write.csv(pp_example_demand(), path, row.names = FALSE)
+      library$add(list(name = "example_demand.csv", datapath = path), "forecasting")
+      unlink(path)
+    })
     shiny::observeEvent(input$method, shiny::updateTabsetPanel(session, "method_page", selected = input$method))
     output$method_hint <- shiny::renderUI(pp_forecast_hint(shiny::req(input$method)))
     methods <- pp_catalog()

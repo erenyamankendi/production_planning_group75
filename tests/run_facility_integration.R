@@ -49,7 +49,7 @@ local({
     # A fractional crossover keeps the first range starting at a plain 0.
     session$setInputs(`facility_location-costs` = "Site,Fixed,Variable\nNorth,0,3\nSouth,100,1.5")
     ranges_table <- paste(unlist(output$`facility_location-ranges`), collapse = " ")
-    stopifnot(grepl("\"0 to 66.66667\"", ranges_table, fixed = TRUE), grepl("\"66.66667 and above\"", ranges_table, fixed = TRUE),
+    stopifnot(grepl("\"0 to 66.6667\"", ranges_table, fixed = TRUE), grepl("\"66.6667 and above\"", ranges_table, fixed = TRUE),
               !grepl("0.0000", ranges_table, fixed = TRUE))
     session$setInputs(`facility_location-costs` = "Site,Fixed,Variable\nNorth,0,3\nSouth,100,1")
     session$setInputs(`facility_location-price` = 4)

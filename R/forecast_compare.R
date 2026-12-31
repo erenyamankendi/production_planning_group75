@@ -91,6 +91,7 @@ forecast_compare_ui <- function(id) {
     shiny::column(3, shiny::div(class = "pp-panel pp-settings", shiny::h4("Settings"),
       shiny::numericInput(ns("holdout"), "Last periods to hide", 4, min = 1, step = 1),
       shiny::numericInput(ns("period"), "Season length (1 = no season)", 1, min = 1, step = 1),
+      shiny::p(class = "help-block", "Suggested from the data. Check it against what you know."),
       pp_more("More settings",
         shiny::numericInput(ns("start_phase"), "Season of the first observation", 1, min = 1, step = 1),
         shiny::selectInput(ns("type"), "Seasonality", c("Multiplicative" = "multiplicative", "Additive (added by Group 75)" = "additive"))),
@@ -107,9 +108,15 @@ forecast_compare_ui <- function(id) {
 
 forecast_compare_server <- function(id, data_bundle, open_method = NULL, reset = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
-    shiny::observeEvent(tryCatch({ if (is.function(reset)) reset(); data_bundle()$calendar }, error = function(e) NULL), {
-      cycle <- pp_calendar_cycle(data_bundle()$calendar)
-      if (!is.na(cycle)) shiny::updateNumericInput(session, "period", value = cycle)
+    # Each new file or series starts from its own season length; later cell edits keep the typed value.
+    applied <- NULL
+    shiny::observeEvent(tryCatch({ if (is.function(reset)) reset(); data_bundle() }, error = function(e) NULL), {
+      data <- data_bundle()
+      source <- list(data$calendar, data$upload, data$name, if (is.function(reset)) reset())
+      if (identical(source, applied)) return()
+      applied <<- source
+      cycle <- pp_season_length(data)
+      shiny::updateNumericInput(session, "period", value = if (is.na(cycle)) 1 else cycle)
     })
     request <- shiny::reactive(list(data = data_bundle(), holdout = input$holdout, period = input$period,
                                     start_phase = input$start_phase, type = input$type))
@@ -138,6 +145,8 @@ forecast_compare_server <- function(id, data_bundle, open_method = NULL, reset =
         paste(paste(utils::head(tied, -1L), collapse = ", "), "and", utils::tail(tied, 1L), "tied for")
       shiny::div(class = "pp-answer", shiny::div(class = "pp-answer-main", sprintf("%s the lowest MAD (%s) on the last %d period%s.",
           winner, format(round(value$table$MAD[1], 2), nsmall = 2), value$holdout, if (value$holdout == 1L) "" else "s")),
+        if (outcome()$request$period == 1) shiny::div(class = "alert alert-warning",
+          "The seasonal methods were left out because the season length is 1. If the series has a season, enter its length and compare again."),
         if (is.function(open_method)) shiny::div(shiny::actionButton(session$ns("open"), "Use this method"),
           pp_help("Opens the method and finds its settings again from all periods, including the hidden ones. The settings in the table below belong to this test.")))
     })

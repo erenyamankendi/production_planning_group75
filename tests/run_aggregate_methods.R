@@ -180,8 +180,8 @@ local({
 
   # Screen numbers: whole numbers without padded zeros, 7 significant digits, solver residue shown as 0.
   stopifnot(identical(ap_format_number(c(1, 2, 3)), c("1", "2", "3")),
-    identical(ap_format_number(c(30, 26.598639456, 0, 5.684342e-14, 1855, NA)), c("30", "26.59864", "0", "0", "1,855", "")),
-    identical(ap_format_number(c(-93.323825123, 36.6178591)), c("-93.32383", "36.61786")),
+    identical(ap_format_number(c(30, 26.598639456, 0, 5.684342e-14, 1855, NA)), c("30", "26.5986", "0", "0", "1,855", "")),
+    identical(ap_format_number(c(-93.323825123, 36.6178591)), c("-93.3238", "36.6179")),
     identical(ap_format_number(c(0.00012345, 1)), c("0.00012345", "1")), identical(ap_format_number(c(0.000012345, 1)), c("1.2345e-05", "1")))
   table <- ap_results_datatable(data.frame(Rank = c(1, 2), Site = c("North", "South"), Score = c(578519.42, 582632.2)))
   stopifnot(identical(table$x$data$Rank, c("1", "2")), identical(table$x$data$Score, c("578,519.4", "582,632.2")))
@@ -335,6 +335,16 @@ local({
   stopifnot(shared$Plan[1L] == "Linear programming",
     abs(shared$Original[shared$Plan == "Linear programming"] - 1145781.64) < 0.01,
     abs(shared$Original[shared$Plan == "Transportation, minimum cost"] - 1240336.46) < 0.01)
+  # The step 3 plan and Compare plans show the same linear programming cost. The textbook total has no idle time.
+  example <- ap_example()
+  densepack <- settings(example$periods$Demand, example$periods$Working_days, workforce = 300, opening = 500, ending = 600,
+    k = 0.14653, costs = unname(example$values[c("hiring", "firing", "holding", "regular", "overtime", "subcontract")]))
+  densepack$regular_basis <- "unit"
+  step3 <- list(allow_overtime = FALSE, allow_idle = FALSE, allow_subcontract = FALSE, idle_cost = 0)
+  both <- ap_compare_plans(list(settings = densepack, overtime_ratio_box = 1, overtime_box = "0", subcontract_box = "0", lp_step3 = step3))
+  stopifnot(abs(both$Original[both$Plan == "Linear programming"] - 379291.92) < 0.01,
+    "Linear programming, idle time allowed" %in% both$Plan,
+    abs(both$Whole[both$Plan == "Level"] - 580340) < 1)
   cat("PASS critical months, best periods and the plan comparison match the course example.\n")
 
   # A forecast with several periods becomes the planning table.

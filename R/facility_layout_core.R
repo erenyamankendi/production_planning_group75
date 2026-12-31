@@ -58,7 +58,7 @@ fl_from_to <- function(trips, distances, unit_cost = 1) {
   total_cost <- sum(cost)
   if (!is.finite(total_cost)) stop("Handling costs exceed the numeric range.", call. = FALSE)
   list(cost = cost, row_totals = rowSums(cost), column_totals = colSums(cost),
-       total_cost = total_cost, largest = fl_same_cost(cost, max(cost)))
+       total_cost = total_cost, largest = cost > 0 & fl_same_cost(cost, max(cost)))
 }
 
 # Shortest augmenting path implementation of the Hungarian method. Column 1

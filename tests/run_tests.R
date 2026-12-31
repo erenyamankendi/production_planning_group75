@@ -743,6 +743,16 @@ local({
     close_to(one_step(temperatures, as.numeric(datasets::nottem)), as.numeric(forecast::forecast(temperatures, h = 1)$mean), 1e-10)
   })
 
+  check("Season length suggestion, Winters search and the ARIMA edge note", {
+    stopifnot(pp_guess_season(pp_example_demand()$Demand) == 4, pp_guess_season(as.numeric(datasets::AirPassengers)) == 12,
+      is.na(pp_guess_season(1:30)), is.na(pp_guess_season(c(5, 6, 7))), is.na(pp_guess_season(rep(4, 20))))
+    winters <- pp_smoothing(c(97.3, 129.5, 96.4, 68.2, 94.1, 119.9, 92.4, 61.1, 90.8, 117.7, 90.9, 61.9, 84.9, 109.6, 83.3, 60.2, 79.2, 102.7, 74.5),
+      "winters", "auto", period = 4L, type = "additive")
+    stopifnot(winters$metrics$mse < 9.99)
+    edge <- pp_box_jenkins(c(108.1, 144.8, 174.6, 133, 114.9, 86.3, 67.8, 100.6, 137.9, 126.8, 137.1, 99, 51.7, 87.8, 95.8, 121.3, 141.1, 84.6, 71.8, 73.3, 51.6, 114.2))
+    stopifnot(any(grepl("not invertible", edge$warnings)))
+  })
+
   cat(sprintf("\nMethod checks: %d passed; %d failed.\n",passed,length(failures)))
   if (length(failures)) stop(paste(failures,collapse="\n"),call.=FALSE)
 })
