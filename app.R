@@ -12,12 +12,15 @@ if (length(missing)) stop(paste("Required R packages are missing:", paste(missin
                                 ". Install them with install.packages(), then restart the app."), call. = FALSE)
 library(shiny)
 
+# The address of a style or script file changes with its content, so a browser never keeps using an old copy.
+asset <- function(file) paste0(file, "?v=", substr(unname(tools::md5sum(file.path("www", file))), 1L, 8L))
+
 ui <- fluidPage(title = "Production Planning & Control",
   pp_presentation_styles(), tags$head(
-    tags$link(rel = "stylesheet", href = "facility-tables.css"),
-    tags$link(rel = "stylesheet", href = "app-shell.css"),
-    tags$script(src = "facility-tables.js", defer = "defer"),
-    tags$script(src = "app-shell.js", defer = "defer")),
+    tags$link(rel = "stylesheet", href = asset("facility-tables.css")),
+    tags$link(rel = "stylesheet", href = asset("app-shell.css")),
+    tags$script(src = asset("facility-tables.js"), defer = "defer"),
+    tags$script(src = asset("app-shell.js"), defer = "defer")),
   div(class = "pp-shell", pp_side_menu(),
     tags$main(class = "pp-content",
       div(class = "pp-top", span(class = "pp-home-brand", "Production Planning & Control"),

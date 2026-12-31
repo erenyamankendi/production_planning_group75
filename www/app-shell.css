@@ -124,6 +124,7 @@ summary { display: list-item; }
 .pp-chart-area { position: relative; }
 .pp-chart-area .shiny-plot-output:empty { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--pp-line); border-radius: 8px; }
 .pp-chart-area .shiny-plot-output:empty::before { content: "The chart appears here when there is a result to show."; color: var(--pp-muted); padding: 0 16px; text-align: center; }
+.pp-chart-area .shiny-plot-output.recalculating:empty::before { content: "Drawing the chart..."; }
 .pp-chart-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--pp-muted); font-size: 13px; padding-top: 4px; }
 .pp-chart-foot .btn { margin-left: 8px; }
 .pp-tip { position: absolute; z-index: 15; pointer-events: none; background: #fff; border: 1px solid var(--pp-line); border-radius: 8px;

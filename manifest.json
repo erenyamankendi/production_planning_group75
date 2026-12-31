@@ -2585,13 +2585,13 @@
       "checksum": "16924594b87fcb9906484309a44c80dd"
     },
     "R/facility_location.R": {
-      "checksum": "7969a3bfcb9e93082663b7594ac33f3e"
+      "checksum": "20c36f871543effd54fa953b301c3e6c"
     },
     "R/facility_location_core.R": {
       "checksum": "7bb0b9990b5889f054979fac0bb9d6be"
     },
     "R/forecast_compare.R": {
-      "checksum": "9aad316a89c6273646cf26a3713f38b8"
+      "checksum": "8bd4d0a93f021eb8004f6670dd7ee984"
     },
     "R/forecast_core.R": {
       "checksum": "3ecefaad9cc93e3644f91453573f1d3b"
@@ -2639,10 +2639,10 @@
       "checksum": "da56acb68cc8fc92daa55183d93334b5"
     },
     "app.R": {
-      "checksum": "33da6cdbdc9b59a5ef69cf4bf8fa79a3"
+      "checksum": "4c51324bbf2e1677ad116d23366f09d9"
     },
     "www/app-shell.css": {
-      "checksum": "131eb24b6d7f70e6323855faf1a88afd"
+      "checksum": "3c3c1d11c9fd4b83ecd6db657b888da2"
     },
     "www/app-shell.js": {
       "checksum": "2e22f102ff2658e72f631564fd73a3cb"

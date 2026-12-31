@@ -91,8 +91,9 @@ loc_map_plot <- function(rows, single, solutions, size = 12) {
     ggplot2::guides(colour = ggplot2::guide_legend(override.aes = list(size = 4), nrow = 1L)) +
     ggplot2::theme_minimal(base_size = size) + ggplot2::theme(legend.position = "top", panel.grid.minor = ggplot2::element_blank())
   # One unit has the same length on both axes unless the map would become a thin strip.
-  if (spread(rows$x) > 0 && spread(rows$y) > 0 && abs(log(spread(rows$x) / spread(rows$y))) < log(3)) plot <- plot + ggplot2::coord_equal()
-  plot
+  # Names of points at the edge may continue into the margin.
+  equal <- spread(rows$x) > 0 && spread(rows$y) > 0 && abs(log(spread(rows$x) / spread(rows$y))) < log(3)
+  plot + if (equal) ggplot2::coord_equal(clip = "off") else ggplot2::coord_cartesian(clip = "off")
 }
 
 # Include the production volume and all non-negative intersections in the plot.

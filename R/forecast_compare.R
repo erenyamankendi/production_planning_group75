@@ -179,7 +179,8 @@ forecast_compare_server <- function(id, data_bundle, open_method = NULL, reset =
         ggplot2::scale_colour_manual(values = stats::setNames(c("#2166AC", "#B35806", "#5AAE61")[seq_len(nrow(best))], best$Method)) +
         ggplot2::scale_x_continuous(breaks = ticks, labels = labels[ticks]) +
         ggplot2::labs(x = "Period", y = outcome()$request$data$name, colour = NULL, linetype = NULL, shape = NULL,
-                      subtitle = "Black: actual values. Right of the dotted line: hidden periods and the three closest methods.") +
+                      subtitle = "Black: actual values.\nRight of the dotted line: hidden periods, three closest methods.") +
+        ggplot2::guides(colour = ggplot2::guide_legend(ncol = 2), linetype = ggplot2::guide_legend(ncol = 2), shape = ggplot2::guide_legend(ncol = 2)) +
         ggplot2::theme_minimal(base_size = size) + ggplot2::theme(legend.position = "top")
     }, function(x, panel) {
       value <- ready()
