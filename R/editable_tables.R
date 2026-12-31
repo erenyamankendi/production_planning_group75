@@ -14,6 +14,10 @@ pp_edit_callback <- function(id) {
       heads.each(function(i) { jQuery(this).css({ width: widths[i], boxSizing: 'border-box' }); });
       body.css({ tableLayout: 'fixed', overflowWrap: 'anywhere' });
     });
+    // Enter finishes the edit, as a click outside the cell does.
+    table.on('keydown.pp', 'tbody td input', function(event) {
+      if (event.key === 'Enter') { event.preventDefault(); jQuery(this).trigger('blur'); }
+    });
     if (!window.ppEditHandler) {
       window.ppEditHandler = function(message) {
         var target = window.ppEditTables[message.id];

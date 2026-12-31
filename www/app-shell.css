@@ -133,6 +133,16 @@ summary { display: list-item; }
 .pp-tip strong { font-weight: 600; font-variant-numeric: tabular-nums; }
 .pp-tip-line { position: absolute; top: 8px; bottom: 40px; width: 0; border-left: 1px dashed #6b7886; pointer-events: none; }
 .pp-chart-area .recalculating { opacity: 1; }
+/* Hidden texts for screen readers scroll with their table instead of widening the page. */
+.pp-content .table-responsive, .facility-editor-grid { position: relative; }
+/* On a phone a chart keeps a readable width and scrolls sideways inside its box. */
+@media (max-width: 700px) {
+  .pp-chart, .pp-chart-modal .modal-body { overflow-x: auto; }
+  .pp-chart > .pp-chart-area, .pp-chart-modal .pp-chart-area { min-width: 620px; }
+  .pp-chart::before { content: "Swipe sideways to see the whole chart."; position: sticky; left: 0; display: inline-block; color: var(--pp-muted); font-size: 13px; }
+  .pp-chart-foot { position: sticky; left: 0; flex-wrap: wrap; padding-bottom: 6px; }
+  .pp-q > div { position: fixed; top: auto; bottom: 14px; left: 14px; right: 14px; width: auto; }
+}
 .pp-chart-modal .modal-dialog { width: 92vw; max-width: 1500px; }
 
 /* Aggregate Planning */

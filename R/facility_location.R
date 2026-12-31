@@ -19,7 +19,8 @@ facility_location_ui <- function(id) {
     show_in("input.method === 'rating'", shiny::div(class = "pp-pair",
       panel(facility_table_input(ns("factors"), "Factors, weights and scores", factors, row = "factor", column = "site", locked = 2L,
         help = "One score column per site, higher is better. Weights that sum to 1 give a weighted average.")),
-      panel(shiny::uiOutput(ns("rating_summary")), DT::DTOutput(ns("ranking"))))),
+      panel(shiny::uiOutput(ns("rating_summary")), DT::DTOutput(ns("ranking")),
+        shiny::h4("Weight x score", class = "pp-gap"), DT::DTOutput(ns("weighted"))))),
     show_in("input.method === 'break_even'",
       shiny::div(class = "pp-pair",
         panel(facility_table_input(ns("costs"), "Fixed and variable costs", costs, row = "site", help = "Variable cost is per unit. Use one currency for all sites."),
@@ -179,6 +180,10 @@ facility_location_server <- function(id, library = NULL, reset = NULL) {
     output$ranking <- DT::renderDT({
       ranking <- available(rating())$ranking
       table_output(ranking[c("rank", "site", "weighted_score")], c("Rank", "Site", "Weighted score"))
+    }, server = FALSE)
+    output$weighted <- DT::renderDT({
+      part <- available(rating())$contributions
+      table_output(data.frame(rownames(part), part, check.names = FALSE), c("Factor", colnames(part)))
     }, server = FALSE)
     output$cheapest <- shiny::renderUI({
       result <- break_even()

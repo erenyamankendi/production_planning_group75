@@ -2564,7 +2564,7 @@
       "checksum": "9d70029d8198ca430c12aaaf9b374e4b"
     },
     "R/editable_tables.R": {
-      "checksum": "182e1c761117a3f0e3e5fb175daa7be6"
+      "checksum": "4f969a3d19a2a4fd7d6a7428797ca414"
     },
     "R/exponential_smoothing.R": {
       "checksum": "8c7b2e840b6076c07cbfda1167ae2c96"
@@ -2579,13 +2579,13 @@
       "checksum": "df9fdc161b1571cdee7ab295ad7c8c61"
     },
     "R/facility_layout.R": {
-      "checksum": "dda3ae18e9e9d349e2d3f37350f2fa0a"
+      "checksum": "ba43534a659ef968c381836b6969f9f1"
     },
     "R/facility_layout_core.R": {
       "checksum": "16924594b87fcb9906484309a44c80dd"
     },
     "R/facility_location.R": {
-      "checksum": "7873a21adf5a7f50a9d24fc08916650e"
+      "checksum": "7969a3bfcb9e93082663b7594ac33f3e"
     },
     "R/facility_location_core.R": {
       "checksum": "7bb0b9990b5889f054979fac0bb9d6be"
@@ -2606,7 +2606,7 @@
       "checksum": "9a076ce0570e97c6aa805a00bc07d48d"
     },
     "R/inventory.R": {
-      "checksum": "76036c23deb06776e7b1842a2983dac2"
+      "checksum": "c165ebe2350412455bd9442d7a93efbb"
     },
     "R/inventory_core.R": {
       "checksum": "2b577d84c3b42f33159232f2119f87f1"
@@ -2636,13 +2636,13 @@
       "checksum": "b3dc7ef3847deb172ec15eaabccb1043"
     },
     "README.md": {
-      "checksum": "6aa8bd627d8a324a8d93f07ecd0892a4"
+      "checksum": "91d18284227dc2c22c4785aacd5868f4"
     },
     "app.R": {
       "checksum": "33da6cdbdc9b59a5ef69cf4bf8fa79a3"
     },
     "www/app-shell.css": {
-      "checksum": "421906d5f93c7e4b932e4c23c0581bfe"
+      "checksum": "131eb24b6d7f70e6323855faf1a88afd"
     },
     "www/app-shell.js": {
       "checksum": "2e22f102ff2658e72f631564fd73a3cb"

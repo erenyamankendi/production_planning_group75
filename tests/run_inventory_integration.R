@@ -101,6 +101,10 @@ local({
     # Newsvendor: penalty and starting inventory changed separately.
     stopifnot(newsvendor()$order == 130); near(newsvendor()$expected_loss, 180)
     session$setInputs(nv_penalty = 0)
+    at_zero <- newsvendor()
+    session$setInputs(nv_penalty = NA_real_)
+    stopifnot(identical(newsvendor()$order, at_zero$order), newsvendor()$penalty == 0)
+    session$setInputs(nv_penalty = 0)
     near(newsvendor()$critical_ratio, 0.6); stopifnot(newsvendor()$order == 80); near(newsvendor()$expected_loss, 130)
     session$setInputs(nv_start = 120)
     stopifnot(newsvendor()$order == 0, grepl("Do not order", html(output$nv_summary)))

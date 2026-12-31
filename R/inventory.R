@@ -693,8 +693,8 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
     })
     output$discount_summary <- shiny::renderUI({
       r <- discount()
-      sentence <- if (!failed(r)) sprintf("Order %s units at %s per unit; the total annual cost including purchases is %s, the lowest of the %d price ranges.",
-        fmt(r$q), fmt(r$price), fmt(r$total, 2), nrow(r$table))
+      sentence <- if (!failed(r)) sprintf("Order %s units at %s per unit; the total annual cost including purchases is %s%s.",
+        fmt(r$q), fmt(r$price), fmt(r$total, 2), if (nrow(r$table) > 1L) sprintf(", the lowest of the %d price ranges", nrow(r$table)) else "")
       s <- single()
       notes <- if (!failed(r)) c(
         if (!failed(s)) sprintf("Prices come from the table, so the unit cost c of the item (%s) is not used on this tab.%s", fmt(s$unit_cost),
@@ -783,7 +783,9 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
         }
         list(type = "discrete", table = table)
       } else list(type = "normal", mean = input$nv_mean, sd = input$nv_sd)
-      inv_newsvendor(input$nv_cost, input$nv_price, input$nv_salvage, input$nv_penalty %||% 0, input$nv_start, distribution)
+      # The penalty is optional, so an empty field counts as zero.
+      penalty <- if (length(input$nv_penalty) && !is.na(input$nv_penalty)) input$nv_penalty else 0
+      inv_newsvendor(input$nv_cost, input$nv_price, input$nv_salvage, penalty, input$nv_start, distribution)
     }, error = identity))
     nv_policy <- shiny::reactive({
       r <- available(newsvendor())

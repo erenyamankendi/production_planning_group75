@@ -14,6 +14,8 @@ An R Shiny course application for forecasting, aggregate planning, learning
 curves, facility layout, facility location and inventory planning. The modules
 share a common menu.
 
+Live application: https://connect.posit.cloud/erenyamankendi/content/01a0e78c-afb5-33e0-8d46-d32235ec0c5c
+
 ## Shared files and menu
 
 The app opens on a start page and every section has the same side menu. Upload
@@ -209,7 +211,7 @@ work in the same way:
 | Assignment model | Minimum-cost Hungarian assignment. Enter `M` for a forbidden pair. Surplus locations receive zero-cost dummy machines. |
 | Pairwise exchange (CRAFT) | Starting and final centroids, cost and savings, and every candidate swap at each iteration through the final local optimum. |
 | CORELAP (added by Group 75) | Total closeness ratings, placement order with reasons, a drawing of the layout and its adjacency score. |
-| Factor rating and break-even | Weighted site scores and ranks, total-cost lines, pairwise crossovers, the cheapest sites at a selected volume, the volume range where each site is cheapest and, with a selling price, the profit. |
+| Factor rating and break-even | Weight x score of every factor, weighted site scores and ranks, total-cost lines, pairwise crossovers, the cheapest sites at a selected volume, the volume range where each site is cheapest and, with a selling price, the profit. |
 | Load-distance and centre of gravity | Candidate rankings under rectilinear or Euclidean distance and the load-weighted centre of gravity. |
 | Single new facility | Sorted coordinates, cumulative loads and weighted-median solution ranges. The Euclidean solution shows the Weiszfeld iterations starting from the centre of gravity. |
 

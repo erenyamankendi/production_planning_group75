@@ -93,7 +93,8 @@ facility_step_cards <- function(result, number) {
 facility_swap_ui <- function(ns, id, title = "Try your own exchange") shiny::tagList(
   shiny::h4(title, pp_extra_mark()),
   shiny::uiOutput(ns(paste0(id, "_text"))),
-  shiny::plotOutput(ns(id), height = "320px", click = ns(paste0(id, "_click"))),
+  shiny::div(class = "pp-chart", shiny::div(class = "pp-chart-area",
+    shiny::plotOutput(ns(id), height = "320px", click = ns(paste0(id, "_click"))))),
   shiny::actionButton(ns(paste0(id, "_back")), "Back to the start", class = "btn-sm"))
 
 # start() returns the first positions, draw(positions, picked) the plot and describe(positions) the text above it.
