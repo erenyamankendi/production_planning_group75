@@ -6,7 +6,7 @@
 |---|---|
 | Elif Yavuz | 2230469052 |
 | Eren Yaman Kendi | 2240469025 |
-| Metin Bera Süslü | |
+| Metin Bera Süslü | 2230469112 |
 | Meltem Demirtaş | 2240469069 |
 | Ömer Faruk Fidan | 2210469074 |
 
