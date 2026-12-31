@@ -125,6 +125,9 @@ local({
     # EOQ above its range is capped at the last quantity of that range, never priced lower.
     capped <- inv_discount(1000, 10, data.frame(min_qty = c(0, 50), unit_price = c(10, 9)), "direct", holding = 2)
     stopifnot(capped$table$candidate[1] == 49, grepl("above", capped$table$status[1]), capped$q == 100)
+    # A rounded EOQ that reaches the next price break is not realizable at the lower-quantity price (EOQ 499.5, break 500).
+    edge <- inv_discount(499.5^2 / 20, 10, data.frame(min_qty = c(0, 500), unit_price = c(10, 9)), "direct", holding = 1)
+    stopifnot(identical(edge$table$realizable, c(FALSE, TRUE)), identical(edge$table$candidate, c(499, 500)))
     fails_with(inv_discount(1000, 10, data.frame(min_qty = c(1, 150, 100), unit_price = c(10, 9.9, 9.8)), "rate", rate_percent = 20),
       "not in increasing order: row 3")
     fails_with(inv_discount(1000, 10, data.frame(min_qty = c(1, 150, 150), unit_price = c(10, 9.9, 9.8)), "rate", rate_percent = 20),

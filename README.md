@@ -73,8 +73,10 @@ Install the packages once from the R console:
 
 ```r
 install.packages(c("shiny", "DT", "readxl", "ggplot2", "forecast", "lpSolve",
-                   "writexl", "quadprog"), repos = "https://cloud.r-project.org")
+                   "writexl"), repos = "https://cloud.r-project.org")
 ```
+
+The tests also need `quadprog`; the app itself does not.
 
 Then start the app from the repository folder:
 
@@ -203,7 +205,7 @@ work in the same way:
 
 | Method | Results |
 | --- | --- |
-| From-to chart | Directed route costs, highlighted maximum cells, incoming and outgoing totals, and total handling cost. |
+| From-to chart | Directed route costs, the three largest cells shaded (the largest in bold), incoming and outgoing totals, and total handling cost. |
 | Assignment model | Minimum-cost Hungarian assignment. Enter `M` for a forbidden pair. Surplus locations receive zero-cost dummy machines. |
 | Pairwise exchange (CRAFT) | Starting and final centroids, cost and savings, and every candidate swap at each iteration through the final local optimum. |
 | CORELAP (added by Group 75) | Total closeness ratings, placement order with reasons, a drawing of the layout and its adjacency score. |
@@ -278,6 +280,9 @@ forecasting methods on the example series.
 - `R/forecasting.R` and `R/forecast_compare.R`: forecasting screens and the comparison of methods.
 - `R/aggregate_*.R`: aggregate planning inputs, methods, results and the comparison of plans.
 - `R/facility_layout*.R`, `R/facility_corelap.R` and `R/facility_location*.R`: facility models and screens.
+- `R/moving_average.R`, `R/weighted_moving_average.R`, `R/exponential_smoothing.R`, `R/holt.R`, `R/winters.R`,
+  `R/seasonal_factors.R`, `R/seasonal_decomposition.R`, `R/box_jenkins.R` and `R/forecast_helpers.R`: the first
+  version of the forecasting screens. They are kept as a record; the app now uses `R/forecasting.R`.
 - `R/facility_inputs.R` and `R/facility_files.R`: editable tables and their Excel files.
 - `R/inventory_core.R` and `R/inventory.R`: inventory calculations and their interface.
 - `R/ogrenme.R`: learning curve module: first-unit time a, learning rate L and unit u give b, Y(u), cumulative and average time.

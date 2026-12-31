@@ -180,11 +180,16 @@ facility_from_chart <- function(result) {
   cost <- result$cost
   tags <- shiny::tags
   number <- function(value) format(value, digits = 10, trim = TRUE, big.mark = ",", scientific = FALSE)
+  # The three largest route costs are shaded and the largest one is also bold. Equal costs share the shading.
+  positive <- sort(cost[cost > 0], decreasing = TRUE)
+  limit <- if (length(positive)) positive[min(3L, length(positive))] * (1 - 1e-12) else Inf
   rows <- lapply(seq_len(nrow(cost)), function(i) {
     cells <- lapply(seq_len(ncol(cost)), function(j) {
       value <- number(cost[i, j])
       if (result$largest[i, j]) {
         tags$td(class = "warning", tags$strong(value), tags$span(class = "sr-only", " (largest cost)"))
+      } else if (cost[i, j] >= limit) {
+        tags$td(class = "warning", value, tags$span(class = "sr-only", " (among the three largest costs)"))
       } else {
         tags$td(value)
       }
@@ -193,7 +198,7 @@ facility_from_chart <- function(result) {
   })
   tags$div(class = "table-responsive",
     tags$table(class = "table table-bordered table-condensed",
-      tags$caption("Route cost equals trips times distance times unit cost. The largest route costs are highlighted in bold."),
+      tags$caption("Route cost equals trips times distance times unit cost. The three largest route costs are shaded and the largest one is bold."),
       tags$thead(tags$tr(
         tags$th(scope = "col", "From / To"),
         lapply(colnames(cost), function(label) tags$th(scope = "col", label)),

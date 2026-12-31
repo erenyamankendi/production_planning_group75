@@ -224,7 +224,7 @@ inv_discount <- function(demand, order_cost, breaks, holding_mode, holding = NA,
     if (min_qty[i] != round(min_qty[i])) inv_stop("Price breaks: the minimum quantity in row ", i, " must be a whole number of units.")
     if (price[i] <= 0) inv_stop("Price breaks: the unit price in row ", i, " must be greater than zero.")
     if (i > 1 && min_qty[i] <= min_qty[i - 1]) {
-      inv_stop(sprintf("Price breaks are not in increasing order: row %d (%s) must be above row %d (%s).",
+      inv_stop(sprintf("Price breaks are not in increasing order: row %d (%s) must have a larger minimum quantity than row %d (%s).",
         i, inv_fmt(min_qty[i]), i - 1, inv_fmt(min_qty[i - 1])))
     }
   }
@@ -238,9 +238,9 @@ inv_discount <- function(demand, order_cost, breaks, holding_mode, holding = NA,
     h <- inv_value(rate_percent, "Annual holding rate I", positive = TRUE) / 100 * price
   } else inv_stop("Choose how the holding cost is entered.")
   eoq <- sqrt(2 * D * S / h)
-  next_break <- c(min_qty[-1], Inf)
-  realizable <- eoq >= lower & eoq < next_break
+  # An order is a whole number of units, so the rounded EOQ is the one compared with the price range.
   raw_candidate <- pmax(1, inv_ceiling(eoq))
+  realizable <- raw_candidate >= lower & raw_candidate <= upper
   candidate <- pmin(pmax(raw_candidate, lower), upper)
   status <- ifelse(raw_candidate < lower, "EOQ below range: order the break quantity",
             ifelse(raw_candidate > upper, "EOQ above range: largest quantity at this price", "EOQ realizable"))

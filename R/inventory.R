@@ -72,7 +72,7 @@ inventory_ui <- function(id) {
         facility_table_input(ns("abc_table"), "Items (code, demand, unit cost)", abc_example, row = "item")),
       shiny::div(class = "pp-inline", shiny::numericInput(ns("a_limit"), "Class A limit (% of $ volume)", 80, min = 0, max = 100, width = "240px"),
         shiny::numericInput(ns("b_limit"), "Class B limit (% of $ volume)", 95, min = 0, max = 100, width = "240px"),
-        pp_help("An item is in a class when its cumulative share, including itself, is at or below the limit.")))),
+        pp_help("An item is in a class when its cumulative share, including itself, is at or below the limit. The first item is always in class A, even when it alone exceeds the limit.")))),
     item, units,
     show_in("input.method === 'abc'", panel(shiny::uiOutput(ns("abc_summary")), DT::DTOutput(ns("abc_result")), inv_download_ui(ns, "abc"),
       shiny::h4("Pareto chart"), pp_chart_ui(ns, "abc_plot", "340px"))),
