@@ -98,8 +98,13 @@ column may hold numbers, Excel dates, ISO dates (2026-01-31), ISO months
 and the row order is used. CSV files may be UTF-8 or Windows-1254 (Turkish
 Excel); decimal commas in semicolon or tab files are detected unless a decimal
 mark is chosen. In Excel sheets the header row is found below title rows, and
-note rows below the table are reported instead of imported. Excel sheet
-selection and explicit CSV separator/decimal controls are available. Row order
+note rows below the table are reported instead of imported. Without a header row
+the columns are called Column A, Column B and the user chooses them. Numbers
+stored as text (30 or 10,5) are read as numbers when they are clear, and the page
+says so; codes such as 007 stay text. A total row at the end is left out and can
+be added back with one button. Records with missing values stay in the table.
+With several worksheets, each section opens the first one that holds its data.
+Excel sheet selection and explicit CSV separator/decimal controls are available. Row order
 can be used when no period column exists. Edit cells with a double-click; new
 target cells are intentionally empty. Sorting and deletion require explicit
 user actions. Invalid, duplicate or irregular periods are reported with the

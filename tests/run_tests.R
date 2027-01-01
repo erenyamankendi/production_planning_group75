@@ -879,6 +879,64 @@ local({
     stopifnot(nrow(data) == 2L, identical(attr(data, "pp_left_out")$kind, c("summary", "note")))
   })
 
+  # Uploads one workbook with the period and series chosen, and gives the message or the last period label.
+  forecast_state <- function(name, period, target, time_unit = "period") {
+    seen <- new.env(); out <- NULL
+    shiny::testServer(data_management_server, session = recording_session(seen), {
+      session$setInputs(period_column = "", target = "", time_unit = time_unit, separator = "auto", decimal = "auto", sheet = "Data")
+      session$setInputs(file = upload_of(name))
+      session$setInputs(period_column = period, target = target, time_unit = time_unit)
+      state <- tryCatch(bundle(), error = conditionMessage)
+      out <<- list(state = state, target = seen$target, period = seen$period_column, status = paste(output$status$html, collapse = ""),
+                   left = tryCatch(paste(output$left_out$html, collapse = ""), error = function(e) ""), summary = paste(output$summary$html, collapse = ""))
+    })
+    out
+  }
+  check("B15 mixed period cells: repeated numbers and wrong dates are named, labels keep working", {
+    for (name in c("dup", "duptext")) stopifnot(grepl("3 appears in rows 3 and 4", forecast_state(name, "Period", "Demand")$state))
+    stopifnot(grepl("row 2 (2026-02-30)", forecast_state("badDate", "Date", "Demand", "month")$state, fixed = TRUE),
+      grepl("row 2 (2026/02/30)", forecast_state("badDate2", "Date", "Demand", "month")$state, fixed = TRUE),
+      is.list(forecast_state("badDate2", "", "Demand")$state))
+    stopifnot(is.null(pp_text_dates(c("Jan", "Feb", "Jan"))), identical(pp_index(c("Jan", "Feb", "Jan"), 3)$labels[1:3], c("Jan", "Feb", "Jan")),
+      identical(pp_text_dates(c("2026/01/01", "2026/02/01")), as.Date(c("2026-01-01", "2026-02-01"))),
+      identical(pp_index(c("2026-01-01", "2026/02/01", "2026-03-01"), 3, "month")$future, "2026-04"),
+      is.null(pp_text_dates(c("2025/26", "2026/27"))),
+      grepl("Row 3 of the period column holds text \\(March\\)", pp_index(c("1", "2", "March", "4"), 4)$note),
+      grepl("3 appears in rows 3 and 4", tryCatch(pp_index(c("1", "2", "3", "3", "x"), 5), error = conditionMessage)),
+      !grepl("between numbers", pp_index(c("Jan", "Feb", "Mar"), 3)$note))
+  })
+  check("B17 a table without a header keeps its first record and asks for the columns", {
+    asked <- forecast_state("headerless", "", "")
+    stopifnot(asked$target == "", asked$period == "", grepl("no column names", asked$state), grepl("Column A, Column B", asked$left))
+    chosen <- forecast_state("headerless", "Column A", "Column B")$state
+    stopifnot(length(chosen$y) == 8L, average_3(chosen$y) == 70, tail(chosen$labels, 1L) == "9")
+    header_of <- function(...) attr(pp_table_from_cells(sheet_cells(...)), "pp_header_row")
+    stopifnot(is.null(header_of(list("Jan", 10), list("Feb", 20))), is.null(header_of(list(1, 10), list(2, 20), list("Checked by", "Ali"))),
+      header_of(list("Department", 1, 2), list(1, 0, 3), list(2, 4, 0)) == 1L, header_of(list(NA, 1, 2), list(1, 0, 3), list(2, 4, 0)) == 1L,
+      header_of(list("Hat", 2024, 2025), list("A", 5, 6)) == 1L)
+    matrix <- read_excel("layoutNum", sheet = "Trips", text_numbers = FALSE)
+    stopifnot(identical(names(matrix), c("Department", "1", "2")), nrow(matrix) == 2L)
+    csv <- tempfile(fileext = ".csv"); on.exit(unlink(csv))
+    writeLines(sprintf("%d;%d,5", 1:8, 1:8 * 10), csv)
+    data <- pp_read_dataset(csv, "x.csv")
+    stopifnot(identical(names(data), c("Column A", "Column B")), nrow(data) == 8L, average_3(data[[2L]]) == 70.5, attr(data, "pp_no_header"))
+    writeLines(c("Period,Demand", "1,10", "2,20"), csv)
+    stopifnot(identical(names(pp_read_dataset(csv, "x.csv")), c("Period", "Demand")))
+  })
+  check("B19 a decimal comma in Excel text is converted, an unclear one gets advice for Excel", {
+    read <- forecast_state("comma", "Period", "Demand")
+    stopifnot(average_3(read$state$y) == 70.5, grepl("Decimal comma detected", read$summary))
+    stopifnot(identical(pp_text_numbers(c("1,500", "10,5")) + 0, structure(c(1.5, 10.5), comma = TRUE)),
+      is.character(pp_text_numbers(c("1,500", "2,750"))), is.character(pp_text_numbers(c("1.500", "10,5"))))
+    shiny::testServer(data_management_server, {
+      session$setInputs(period_column = "Period", target = "", time_unit = "period", separator = "auto", decimal = "auto", sheet = "Data")
+      session$setInputs(file = upload_of("comma"))
+      rv$data$Demand <- rep(c("1,500", "2,750"), 4)
+      message <- tryCatch(bundle(), error = conditionMessage)
+      stopifnot(grepl("can mean 1.500 or 1500. In Excel, store", message), !grepl("CSV", message))
+    })
+  })
+
   cat(sprintf("\nMethod checks: %d passed; %d failed.\n",passed,length(failures)))
   if (length(failures)) stop(paste(failures,collapse="\n"),call.=FALSE)
 })

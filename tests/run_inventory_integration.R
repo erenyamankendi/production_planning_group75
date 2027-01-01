@@ -283,4 +283,15 @@ local({
   near <- newsvendor_of("nvError", nv_price = 1e7, nv_cost = 10, nv_salvage = 6)
   stopifnot(near$target == 100, near$order == 80)
   cat("PASS B10, B11, B22 Conflicting columns ask for a choice, near-one sums and large numbers are exact.\n")
+  # B21
+  shiny::testServer(inventory_server, {
+    do.call(session$setInputs, utils::modifyList(defaults, list(abc_source = "file")))
+    for (name in c("itemsNum", "items")) {
+      session$setInputs(file = excel_test(name))
+      use_suggested_columns(session, name)
+      stopifnot(identical(items()$code, if (name == "items") c("007", "008") else c("7", "8")),
+        grepl("read as 7, 8", html(output$file_status)) == (name == "itemsNum"))
+    }
+  })
+  cat("PASS B21 Text codes keep their zeros, numeric codes are shown with advice.\n")
 })

@@ -120,7 +120,7 @@ inv_read_items <- function(path, filename, sheet = NULL, keep_summary = FALSE) {
     data <- pp_read_excel_table(path, sheet, keep_summary = keep_summary)
   } else if (extension == "csv") {
     lines <- tryCatch(pp_csv_lines(path), error = function(e) inv_stop(conditionMessage(e)))
-    counts <- vapply(c(",", ";", "\t"), function(sep) {
+    counts <- vapply(c(";", "\t", ","), function(sep) {
       connection <- textConnection(utils::head(lines, 10L), encoding = "UTF-8")
       on.exit(close(connection))
       fields <- utils::count.fields(connection, sep = sep, quote = '"', comment.char = "")
@@ -129,12 +129,13 @@ inv_read_items <- function(path, filename, sheet = NULL, keep_summary = FALSE) {
     }, numeric(1))
     if (all(counts == 0)) inv_stop("The CSV file needs a header row and the same number of columns in every row.")
     # Read every column as text so item codes keep leading zeros.
-    data <- tryCatch(pp_read_csv_table(lines, c(",", ";", "\t")[which.max(counts)], colClasses = "character",
+    data <- tryCatch(pp_read_csv_table(lines, c(";", "\t", ",")[which.max(counts)], colClasses = "character",
       na.strings = c("", "NA"), strip.white = TRUE), error = function(e) inv_stop(conditionMessage(e)))
     data <- pp_csv_summary(data, NULL, keep_summary)
   } else inv_stop("Upload an .xlsx or .csv file.")
   if (!ncol(data) || !nrow(data)) inv_stop("The file contains no data rows.")
   if (any(!nzchar(trimws(names(data)))) || anyDuplicated(names(data))) inv_stop("Column names must be non-empty and unique.")
+  attr(data, "pp_number_columns") <- names(data)[vapply(data, is.numeric, logical(1))]
   data[] <- lapply(data, function(x) trimws(as.character(x)))
   data
 }
@@ -427,6 +428,10 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       shiny::tagList(lapply(names(unclear), function(field) shiny::div(class = "alert alert-warning", sprintf(
           "%s can come from the columns %s. %s is used. Change it under Which columns should the app read? if this is wrong.",
           inv_item_fields[[field]], paste(unclear[[field]], collapse = ", "), guess[[field]]))),
+        # Excel can show the number 7 as 007. The zeros are not in the cell, so they are not guessed.
+        if (mapping()$code %in% attr(file_items(), "pp_number_columns")) shiny::p(class = "help-block", sprintf(
+          "The item codes are numbers in the workbook and are read as %s. If Excel shows them with leading zeros (007), store the codes as text in Excel.",
+          paste(utils::head(data$code, 3L), collapse = ", "))),
         shiny::div(class = "pp-chips", shiny::span(class = "pp-chip", source_file()$name),
         shiny::span(class = "pp-chip", sprintf("%d item%s", nrow(data), if (nrow(data) == 1L) "" else "s"))))
     })

@@ -45,6 +45,21 @@ pp_known_header <- function(labels) {
     "olasilik", "frekans", "department", "machine", "job", "site", "factor", "weight", "x", "y", "load", "area")
 }
 
+# Is the first row a record instead of column names? Every cell is then a number or a date (1 | 10), or a name that no
+# section knows stands before numbers (Jan | 10). Rows of names with numbers stay a header: a known name
+# (Department | 1 | 2), consecutive numbers or years (Line | 2024 | 2025), and a matrix with an empty corner.
+pp_row_has_values <- function(kinds, texts) {
+  used <- kinds != "empty"
+  if (!any(used)) return(FALSE)
+  value <- kinds == "number" | kinds == "date" | (kinds == "text" & pp_value_text(texts))
+  if (all(value[used])) return(TRUE)
+  names <- texts[used & !value]
+  if (!any(value) || any(pp_known_header(names)) || any(pp_code_column(names) & !grepl("[ 0-9]", names))) return(FALSE)
+  numbers <- suppressWarnings(as.numeric(texts[value]))
+  year <- !is.na(numbers) & numbers %in% 1900:2100
+  !(all(year) || (length(numbers) > 1L && !anyNA(numbers) && all(diff(numbers) == 1)))
+}
+
 # The header is an all-text row with at least two labels. A text row inside a table can look the same, so a row
 # under an earlier header counts as data when its cells are values typed as text (3 | 30), when the earlier row
 # holds known column names and this one does not, or when the columns hold numbers above it as they do below it.
@@ -78,7 +93,9 @@ pp_detect_header_row <- function(kinds, texts) {
     last <- if (i < length(candidates)) candidates[i + 1L] - 1L else nrow(kinds)
     if (last <= row) 0 else sum(counted[(row + 1L):last, kinds[row, ] == "text"])
   }, numeric(1))
-  if (max(scores) > 0) candidates[which.max(scores)] else candidates[1]
+  if (max(scores) > 0) return(candidates[which.max(scores)])
+  # Only numbers above and nothing below: the text row is a note under a table without a header.
+  if (filled[1] < candidates[1] && any(value[filled[1], ])) filled[1] else candidates[1]
 }
 
 # Columns that name things. Their values stay as they are written, so a code such as 007 keeps its zeros.
@@ -93,6 +110,9 @@ pp_code_column <- function(name) {
 pp_text_numbers <- function(x) {
   if (!is.character(x)) return(x)
   values <- trimws(x[!is.na(x)])
+  # The same with a decimal comma (10,5). 1,500 can mean 1.5 or 1500, so one clearer cell is needed here as well.
+  if (any(grepl(",", values, fixed = TRUE)) && all(grepl("^[+-]?(0|[1-9][0-9]*)(,[0-9]+)?$", values)) &&
+      !all(grepl("^[+-]?([0-9]+|[1-9][0-9]{0,2},[0-9]{3})$", values))) return(structure(as.numeric(sub(",", ".", x, fixed = TRUE)), comma = TRUE))
   if (!length(values) || !all(grepl("^[+-]?(0|[1-9][0-9]*)([.][0-9]+)?$", values))) return(x)
   pointed <- grep(".", values, fixed = TRUE, value = TRUE)
   if (length(pointed) && all(grepl("^[+-]?[1-9][0-9]{0,2}[.][0-9]{3}$", pointed))) return(x)
@@ -179,11 +199,14 @@ pp_table_from_cells <- function(raw, text_numbers = FALSE, keep_summary = FALSE)
   texts <- pp_cell_texts(raw)
   header <- pp_detect_header_row(kinds, texts)
   if (is.na(header)) pp_stop("The worksheet is empty.")
-  body_rows <- if (header < nrow(raw)) (header + 1L):nrow(raw) else integer()
+  first_column <- which(colSums(kinds != "empty") > 0L)[1L]
+  no_header <- kinds[header, first_column] != "empty" && pp_row_has_values(kinds[header, ], texts[header, ])
+  body_rows <- if (no_header) header:nrow(raw) else if (header < nrow(raw)) (header + 1L):nrow(raw) else integer()
   labels <- vapply(raw[header, ], function(cell) {
     cell <- cell[[1]]
     if (is.null(cell) || length(cell) != 1L || is.na(cell)) "" else trimws(as.character(cell))
   }, character(1))
+  if (no_header) labels[] <- ""
   has_values <- if (length(body_rows)) colSums(kinds[body_rows, , drop = FALSE] != "empty") > 0L else rep(FALSE, ncol(raw))
   keep <- nzchar(labels) | has_values
   if (!any(keep)) pp_stop("The worksheet has no columns with a header or values.")
@@ -245,12 +268,16 @@ pp_table_from_cells <- function(raw, text_numbers = FALSE, keep_summary = FALSE)
   data <- as.data.frame(stats::setNames(data, labels), check.names = FALSE, stringsAsFactors = FALSE)
   if (text_numbers) {
     was_text <- vapply(data, is.character, logical(1))
-    for (j in which(was_text & !pp_code_column(labels))) data[[j]] <- pp_text_numbers(data[[j]])
+    for (j in which(was_text & !pp_code_column(labels))) {
+      data[[j]] <- pp_text_numbers(data[[j]])
+      if (isTRUE(attr(data[[j]], "comma"))) { attr(data[[j]], "comma") <- NULL; attr(data, "pp_decimal") <- "," }
+    }
     attr(data, "pp_text_numbers") <- names(data)[was_text & vapply(data, is.numeric, logical(1))]
   }
   # Rows with numbers above the header are not read, so the user is told about them.
   attr(data, "pp_skipped_rows") <- which(rowSums(kinds[seq_len(header - 1L), , drop = FALSE] == "number") > 0L)
-  attr(data, "pp_header_row") <- header
+  attr(data, "pp_header_row") <- if (!no_header) header
+  attr(data, "pp_no_header") <- no_header
   # Where each value stands in the worksheet, so a message can name the cell.
   attr(data, "pp_rows") <- body_rows
   attr(data, "pp_letters") <- stats::setNames(letters, names(data))
@@ -284,27 +311,37 @@ pp_csv_lines <- function(path) {
 }
 
 # read.table on the decoded lines. A parser warning or error means rows were merged or dropped, so the import stops.
-pp_read_csv_table <- function(lines, separator, ...) {
+pp_read_csv_table <- function(lines, separator, ..., header = TRUE) {
   problem <- function(condition) pp_stop(sprintf(
     "The CSV file could not be read completely (%s). Check for an unclosed quotation mark or rows with a different number of columns.",
     conditionMessage(condition)))
-  tryCatch(utils::read.table(text = lines, header = TRUE, sep = separator, quote = '"', comment.char = "",
+  data <- tryCatch(utils::read.table(text = lines, header = header, sep = separator, quote = '"', comment.char = "",
                              check.names = FALSE, stringsAsFactors = FALSE, ...),
            warning = problem, error = problem)
+  if (!header) {
+    names(data) <- paste("Column", pp_excel_column_letter(seq_along(data)))
+    attr(data, "pp_no_header") <- TRUE
+    return(data)
+  }
+  labels <- trimws(names(data))
+  kinds <- ifelse(is.na(labels) | !nzchar(labels), "empty", "text")
+  if (length(labels) && kinds[1L] != "empty" && pp_row_has_values(kinds, labels)) pp_read_csv_table(lines, separator, ..., header = FALSE) else data
 }
 
 # Leaves a total row at the end of a CSV table out and types the columns again without it.
 pp_csv_summary <- function(data, mark = ".", keep_summary = FALSE) {
+  no_header <- isTRUE(attr(data, "pp_no_header"))
   cells <- as.matrix(as.data.frame(lapply(data, function(x) trimws(as.character(x))), stringsAsFactors = FALSE))
   cells[is.na(cells)] <- ""
   rows <- pp_summary_rows(apply(cells, 1L, function(row) c(row[nzchar(row)], "")[1L]))
-  left <- pp_left_out(rows + 1L, apply(cells[rows, , drop = FALSE], 1L, pp_row_text), "summary")
+  left <- pp_left_out(rows + !no_header, apply(cells[rows, , drop = FALSE], 1L, pp_row_text), "summary")
   if (length(rows) && !keep_summary) {
     text <- vapply(data, is.character, logical(1))
     data <- data[seq_len(rows[1L] - 1L), , drop = FALSE]
     if (!is.null(mark)) data[text] <- lapply(data[text], utils::type.convert, as.is = TRUE, dec = mark)
   }
   attr(data, "pp_left_out") <- left
+  attr(data, "pp_no_header") <- no_header
   attr(data, "pp_summary_kept") <- keep_summary
   data
 }
@@ -317,17 +354,20 @@ pp_left_out_server <- function(input, output, session, key, data, id = "left_out
   output[[id]] <- shiny::renderUI({
     table <- tryCatch(data(), error = function(e) NULL)
     left <- attr(table, "pp_left_out")
-    if (is.null(left) || !nrow(left)) return(NULL)
+    no_header <- isTRUE(attr(table, "pp_no_header"))
+    if (!no_header && (is.null(left) || !nrow(left))) return(NULL)
     describe <- function(rows) paste(sprintf("row %d (%s)", rows$row, rows$text), collapse = ", ")
     summary <- left[left$kind == "summary", , drop = FALSE]
     notes <- left[left$kind == "note", , drop = FALSE]
     shiny::tagList(
-      if (nrow(summary)) {
+      if (no_header) shiny::div(class = "alert alert-warning", paste("The first row holds values, so this table has no column names. Every row is read as data and the",
+        "columns are called Column A, Column B. Choose the columns to use, or add a header row such as Period | Demand to the file.")),
+      if (length(summary) && nrow(summary)) {
         used <- isTRUE(attr(table, "pp_summary_kept"))
         shiny::div(class = "alert alert-warning", sprintf(if (used) "A total is used as data: %s. " else "Not imported, because it looks like a total: %s. ", describe(summary)),
           shiny::actionButton(session$ns(button), if (used) "Leave it out" else "Use it as data", class = "btn-sm"))
       },
-      if (nrow(notes)) shiny::p(class = "help-block", sprintf("Not imported, because it looks like a note: %s.", describe(notes))))
+      if (length(notes) && nrow(notes)) shiny::p(class = "help-block", sprintf("Not imported, because it looks like a note: %s.", describe(notes))))
   })
   shiny::observeEvent(input[[button]], {
     current <- kept()
@@ -351,7 +391,8 @@ pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", de
     if (!decimal %in% c("auto", ".", ",")) pp_stop("Select a decimal mark.")
     lines <- pp_csv_lines(path)
     if (separator == "auto") {
-      candidates <- c(",", ";", "\t")
+      # Semicolon before comma: in 1;10,5 both split every row alike and the comma is the decimal mark.
+      candidates <- c(";", "\t", ",")
       counts <- vapply(candidates, function(sep) {
         connection <- textConnection(utils::head(lines, 10L), encoding = "UTF-8")
         on.exit(close(connection))
@@ -401,14 +442,19 @@ pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", de
 # Text period columns that hold calendar dates: ISO days (2026-01-31), ISO months (2026-01) or
 # day-first dates with dots (31.01.2026), as Turkish Excel writes them to CSV files.
 # Returns NULL for any other text; invalid dates in a recognised layout become NA.
+# When more than half of the values share one of the date forms, the others are invalid dates (NA), so one wrong
+# cell in a date column is named instead of turning the whole column into labels.
+pp_date_forms <- c("%Y-%m-%d" = "^\\d{4}([-/])\\d{2}\\1\\d{2}$", "%Y-%m" = "^\\d{4}-\\d{2}$", "%d.%m.%Y" = "^\\d{1,2}\\.\\d{1,2}\\.\\d{4}$")
 pp_text_dates <- function(values) {
   if (!is.character(values)) return(NULL)
   text <- trimws(values)
-  present <- text[!is.na(text)]
-  if (!length(present)) return(NULL)
-  if (all(grepl("^\\d{4}-\\d{2}-\\d{2}$", present))) return(as.Date(text, format = "%Y-%m-%d"))
-  if (all(grepl("^\\d{4}-\\d{2}$", present))) return(as.Date(ifelse(is.na(text), NA, paste0(text, "-01")), format = "%Y-%m-%d"))
-  if (all(grepl("^\\d{1,2}\\.\\d{1,2}\\.\\d{4}$", present))) return(as.Date(text, format = "%d.%m.%Y"))
+  present <- text[!is.na(text) & nzchar(text)]
+  for (form in names(pp_date_forms)) {
+    if (sum(grepl(pp_date_forms[[form]], present)) <= length(present) / 2) next
+    text[!grepl(pp_date_forms[[form]], text)] <- NA
+    if (form == "%Y-%m") return(as.Date(ifelse(is.na(text), NA, paste0(text, "-01")), format = "%Y-%m-%d"))
+    return(as.Date(gsub("/", "-", text, fixed = TRUE), format = form))
+  }
   NULL
 }
 
@@ -421,7 +467,8 @@ pp_index <- function(values, n, unit = "period", ahead = 1L) {
   parsed <- pp_text_dates(values)
   if (!is.null(parsed)) {
     bad <- which(is.na(parsed))
-    if (length(bad)) pp_stop(sprintf("The period column contains an invalid calendar date in row %d (%s).", bad[1], values[bad[1]]))
+    if (length(bad)) pp_stop(sprintf("The period column contains an invalid calendar date in row %d (%s). Write it like the other rows (%s), or choose 'Use row order'.",
+      bad[1], values[bad[1]], values[!is.na(parsed)][1]))
     values <- parsed
   }
   if (inherits(values, c("Date", "POSIXt"))) {
@@ -459,9 +506,18 @@ pp_index <- function(values, n, unit = "period", ahead = 1L) {
     # Any other text (Jan-49, 2020 W05, Week 1): the labels are shown as they are and the rows define the order.
     labels <- trimws(as.character(values))
     last <- tail(labels, 1L)
+    note <- "Period labels are text, so row order is used as the period order; gaps and duplicates are not checked."
+    # A mostly numeric column with a few words: a repeated number is still a repeated period, and the word is named.
+    numbers <- suppressWarnings(as.numeric(labels))
+    if (sum(!is.na(numbers)) > n / 2) {
+      repeated <- which(duplicated(numbers) & !is.na(numbers))
+      if (length(repeated)) pp_stop(sprintf(paste("Duplicate periods were found: %s appears in rows %d and %d. Resolve duplicates before forecasting,",
+        "or choose 'Use row order' if this column is not a unique period index."), labels[repeated[1]], match(numbers[repeated[1]], numbers), repeated[1]))
+      note <- sprintf("Row %d of the period column holds text (%s) between numbers. %s", which(is.na(numbers))[1], labels[is.na(numbers)][1], note)
+    }
     future <- c(paste("After", last), if (ahead > 1L) sprintf("After %s (+%d)", last, seq.int(2L, ahead)))
     return(list(labels = c(labels, future[1]), future = future, order = seq_len(n),
-                note = "Period labels are text, so row order is used as the period order; gaps and duplicates are not checked."))
+                note = note))
   }
   repeated <- anyDuplicated(index)
   if (repeated) pp_stop(sprintf(paste("Duplicate periods were found: %s appears in rows %d and %d. Resolve duplicates before forecasting,",
@@ -567,7 +623,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
     file_sheet <- worksheet$sheet
     file_key <- shiny::reactive(if (is.null(source_file())) "manual" else paste(c(source_file()$datapath, file_sheet()), collapse = "|"))
     keep_summary <- pp_left_out_server(input, output, session, file_key,
-      function() structure(list(), pp_left_out = rv$source$left_out, pp_summary_kept = rv$source$summary_kept))
+      function() structure(list(), pp_no_header = rv$source$no_header, pp_left_out = rv$source$left_out, pp_summary_kept = rv$source$summary_kept))
     upload_key <- shiny::reactive({
       file <- source_file()
       if (is.null(file)) return(NULL)
@@ -611,7 +667,8 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       candidates <- setdiff(numeric_columns, period)
       if (is.null(selected) || !selected %in% candidates) {
         demand <- pp_demand_column(data, period)
-        selected <- if (length(demand)) intersect(demand, candidates)
+        # Without column names nothing tells the demand from the periods, so the user chooses.
+        selected <- if (isTRUE(rv$source$no_header)) character() else if (length(demand)) intersect(demand, candidates)
           else if (is.null(pp_wrong_number(data, period))) utils::head(candidates, 1L) else character()
       }
       shiny::updateSelectInput(session, "target", selected = if (length(selected)) selected else "",
@@ -641,13 +698,13 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
         rv$import_error <- NULL
         rv$source <- if (!is.null(known)) known$source else if (!is.null(file)) list(name = file$name,
                           sheet = if (tolower(tools::file_ext(file$name)) == "xlsx") file_sheet() else NULL,
-                          header_row = attr(result, "pp_header_row"),
+                          header_row = attr(result, "pp_header_row"), no_header = attr(result, "pp_no_header"),
                           note_rows = attr(result, "pp_note_rows"),
                           left_out = attr(result, "pp_left_out"), summary_kept = attr(result, "pp_summary_kept"),
                           rows = attr(result, "pp_rows"), letters = attr(result, "pp_letters"),
                           text_numbers = attr(result, "pp_text_numbers"), skipped_rows = attr(result, "pp_skipped_rows"),
                           decimal = attr(result, "pp_decimal"),
-                          decimal_detected = identical(input$decimal, "auto"))
+                          decimal_detected = identical(input$decimal, "auto") || tolower(tools::file_ext(file$name)) == "xlsx")
         columns <- names(result)
         headers <- tolower(columns)
         day_column <- columns[match("day", headers)]
@@ -773,6 +830,9 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       }
       keys <- rv$data[[input$period_column]]
       dates <- pp_text_dates(keys)
+      if (anyNA(dates[!is.na(keys)])) {
+        shiny::showNotification("The period column contains an invalid date. Correct it before sorting.", type = "warning"); return()
+      }
       if (!is.null(dates)) keys <- dates
       else if (is.character(keys)) {
         shiny::showNotification("Text period labels have no calendar order, so the rows were not sorted. Arrange them in the file, or use a date or number column.", type = "warning")
@@ -804,7 +864,12 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
             if (nzchar(place)) sprintf(" (%s)", place) else "",
             if (length(others)) ", or choose another series" else ""))
         }
-        pp_stop(paste0("Choose a numeric series to forecast.", if (length(commas)) sprintf(paste(
+        if (isTRUE(rv$source$no_header)) pp_stop("This file has no column names. Choose the series to forecast and its period column, or add a header row such as Period | Demand.")
+        pp_stop(paste0("Choose a numeric series to forecast.", if (length(commas) && identical(tolower(tools::file_ext(rv$source$name)), "xlsx")) {
+          example <- grep(",", rv$data[[commas[1]]], fixed = TRUE, value = TRUE)[1L]
+          sprintf(paste(" Column %s holds text such as %s, which can mean %s or %s. In Excel, store these cells as numbers and upload the file again."),
+            commas[1], example, sub(",", ".", example, fixed = TRUE), sub(",", "", example, fixed = TRUE))
+        } else if (length(commas)) sprintf(paste(
           " Column %s holds numbers with a decimal comma (such as 10,5); set the CSV decimal mark to",
           "Comma (,) or Detect automatically."), commas[1]) else ""))
       }
