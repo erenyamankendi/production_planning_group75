@@ -26,7 +26,7 @@ inventory_ui <- function(id) {
     shiny::div(class = "pp-source-end", shiny::downloadLink(ns("template"), "Download a template (CSV)"),
       pp_help("An item list has one row per item with its code, demand and unit cost.",
         "S, h, production rate and lead time can be added per item. The boxes on the page fill in what the file does not give.")),
-    shiny::div(class = "pp-source-data", shiny::uiOutput(ns("worksheet_ui")), shiny::uiOutput(ns("file_status")),
+    shiny::div(class = "pp-source-data", shiny::uiOutput(ns("worksheet_ui")), shiny::uiOutput(ns("file_status")), shiny::uiOutput(ns("left_out")),
       show_in("output.has_items === 'yes'", pp_more("Which columns should the app read?", shiny::uiOutput(ns("mapping_ui"))),
         pp_edit_ui(ns, "edit", "Inventory Planning")))))
 
@@ -101,6 +101,7 @@ inventory_ui <- function(id) {
               shiny::selectInput(ns("nv_library_file"), "Demand and probability file", c("No file selected" = ""), selectize = FALSE),
               pp_more("Add another file", shiny::fileInput(ns("nv_file"), NULL, accept = c(".xlsx", ".csv")))),
             shiny::helpText("Use the columns Demand and Probability. Frequencies are converted to probabilities."),
+            shiny::uiOutput(ns("nv_left_out")),
             show_in("output.has_nv_file === 'yes'", pp_edit_ui(ns, "nv_edit", "Inventory Planning"))),
           show_in("input.nv_table_source === 'table'", facility_table_input(ns("nv_table"), "Discrete demand", discrete_example,
             row = "demand value", named = FALSE)))),
@@ -111,10 +112,10 @@ inventory_ui <- function(id) {
 
 # ---------------------------------------------------------------- input helpers
 
-inv_read_items <- function(path, filename, sheet = NULL) {
+inv_read_items <- function(path, filename, sheet = NULL, keep_summary = FALSE) {
   extension <- tolower(tools::file_ext(filename))
   if (extension == "xlsx") {
-    data <- pp_read_excel_table(path, sheet)
+    data <- pp_read_excel_table(path, sheet, keep_summary = keep_summary)
   } else if (extension == "csv") {
     lines <- tryCatch(pp_csv_lines(path), error = function(e) inv_stop(conditionMessage(e)))
     counts <- vapply(c(",", ";", "\t"), function(sep) {
@@ -128,6 +129,7 @@ inv_read_items <- function(path, filename, sheet = NULL) {
     # Read every column as text so item codes keep leading zeros.
     data <- tryCatch(pp_read_csv_table(lines, c(",", ";", "\t")[which.max(counts)], colClasses = "character",
       na.strings = c("", "NA"), strip.white = TRUE), error = function(e) inv_stop(conditionMessage(e)))
+    data <- pp_csv_summary(data, NULL, keep_summary)
   } else inv_stop("Upload an .xlsx or .csv file.")
   if (!ncol(data) || !nrow(data)) inv_stop("The file contains no data rows.")
   if (any(!nzchar(trimws(names(data)))) || anyDuplicated(names(data))) inv_stop("Column names must be non-empty and unique.")
@@ -342,11 +344,13 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
           if (!length(sheets)) inv_stop("The Excel worksheets could not be read.")
           sheet <- if (!is.null(input$worksheet) && input$worksheet %in% sheets) input$worksheet else default_sheet()
         }
-        inv_read_items(source_file()$datapath, source_file()$name, sheet)
+        inv_read_items(source_file()$datapath, source_file()$name, sheet, keep_summary())
       }, error = identity)
     })
+    keep_summary <- pp_left_out_server(input, output, session,
+      shiny::reactive(paste(c(source_file()$datapath, input$worksheet), collapse = "|")), function() file_items())
     raw_items <- pp_edit_server(input, output, session, "edit", file_items,
-      shiny::reactive(paste(c(source_file()$datapath, input$worksheet, "none"), collapse = "|")), reset)
+      shiny::reactive(paste(c(source_file()$datapath, input$worksheet, keep_summary(), "none"), collapse = "|")), reset)
     shiny::observeEvent(source_file(), {
       shiny::updateRadioButtons(session, "abc_source", selected = "file")
       shiny::updateRadioButtons(session, "item_source", selected = "file")
@@ -378,11 +382,8 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       if (is.null(source_file())) return(NULL)
       data <- items()
       if (failed(data)) return(shiny::div(class = "alert alert-warning", conditionMessage(data)))
-      notes <- attr(file_items(), "pp_note_rows")
       shiny::div(class = "pp-chips", shiny::span(class = "pp-chip", source_file()$name),
-        shiny::span(class = "pp-chip", sprintf("%d item%s", nrow(data), if (nrow(data) == 1L) "" else "s")),
-        if (length(notes)) shiny::span(class = "pp-chip pp-chip-note", sprintf("%d note row%s below the table not imported",
-          length(notes), if (length(notes) == 1L) "" else "s")))
+        shiny::span(class = "pp-chip", sprintf("%d item%s", nrow(data), if (nrow(data) == 1L) "" else "s")))
     })
     output$template <- shiny::downloadHandler(filename = "inventory-items-template.csv", content = function(file) {
       utils::write.csv(data.frame(Item_code = c("X", "Y", "Z"), Demand = c(8, 3, 5), Unit_cost = c(10, 5, 1),
@@ -754,10 +755,12 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
     nv_file_data <- shiny::reactive({
       if (is.null(nv_source())) return(NULL)
       tryCatch(inv_read_items(nv_source()$datapath, nv_source()$name,
-        if (tolower(tools::file_ext(nv_source()$name)) == "xlsx") readxl::excel_sheets(nv_source()$datapath)[1] else NULL), error = identity)
+        if (tolower(tools::file_ext(nv_source()$name)) == "xlsx") readxl::excel_sheets(nv_source()$datapath)[1] else NULL, nv_keep_summary()), error = identity)
     })
+    nv_keep_summary <- pp_left_out_server(input, output, session, shiny::reactive(paste(nv_source()$datapath)),
+      function() nv_file_data(), id = "nv_left_out")
     nv_raw <- pp_edit_server(input, output, session, "nv_edit", nv_file_data,
-      shiny::reactive(paste(c(nv_source()$datapath, "none"), collapse = "|")), reset)
+      shiny::reactive(paste(c(nv_source()$datapath, nv_keep_summary(), "none"), collapse = "|")), reset)
     output$has_nv_file <- shiny::renderText(if (is.data.frame(nv_file_data())) "yes" else "no")
     shiny::outputOptions(output, "has_nv_file", suspendWhenHidden = FALSE)
     nv_file_table <- shiny::reactive({

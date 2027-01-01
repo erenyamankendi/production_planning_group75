@@ -117,7 +117,7 @@ pp_simplify_cells <- function(cells) {
   out
 }
 
-pp_read_excel_table <- function(path, sheet, text_numbers = FALSE) {
+pp_read_excel_table <- function(path, sheet, text_numbers = FALSE, keep_summary = FALSE) {
   # The reader's own message names a temporary file on the server, so a damaged file gets a plain one.
   if (inherits(tryCatch(readxl::excel_sheets(path), error = identity), "error")) {
     pp_stop("This Excel file could not be opened. Open it in Excel, save it again as .xlsx and upload it.")
@@ -125,15 +125,36 @@ pp_read_excel_table <- function(path, sheet, text_numbers = FALSE) {
   raw <- readxl::read_excel(path, sheet = sheet, col_names = FALSE, col_types = "list",
                             range = readxl::cell_limits(c(1L, 1L), c(NA_integer_, NA_integer_)),
                             .name_repair = "minimal")
-  pp_table_from_cells(raw, text_numbers)
+  pp_table_from_cells(raw, text_numbers, keep_summary)
 }
+
+# Names of rows that add up or average the rows above them.
+pp_summary_label <- function(text) grepl(paste0("^(the)?(grand|sub|overall|yearly|annual|genel|ara|yillik)?(total|totals|toplam|toplami|sum|average|mean|ortalama)",
+  "(demand|sales|talep|satis)?[0-9]*$|^(toplam|genel)(talep|satis|toplam)[0-9]*$"), ap_header_key(text))
+
+# The rows at the end of a table that summarize it (Total | 360). labels: the first filled cell of every row.
+# At least one row stays in the table.
+pp_summary_rows <- function(labels) {
+  rows <- integer(); last <- length(labels)
+  while (last > 1L && (!nzchar(labels[last]) || pp_summary_label(labels[last]))) {
+    if (nzchar(labels[last])) rows <- c(last, rows)
+    last <- last - 1L
+  }
+  rows
+}
+
+pp_row_text <- function(cells) paste(cells[!is.na(cells) & nzchar(cells)], collapse = " | ")
+# Rows that were found but not imported, shown to the user by pp_left_out_server().
+pp_left_out <- function(rows, texts, kind) data.frame(row = as.integer(rows), text = as.character(texts), kind = rep(kind, length(rows)), stringsAsFactors = FALSE)
 
 # Table from the cells of a worksheet (a list of columns, each a list of cells).
 # text_numbers = TRUE also reads numbers stored as text, except in columns of codes and names.
-pp_table_from_cells <- function(raw, text_numbers = FALSE) {
+# keep_summary = TRUE keeps a total row at the end as data.
+pp_table_from_cells <- function(raw, text_numbers = FALSE, keep_summary = FALSE) {
   if (!nrow(raw) || !ncol(raw)) pp_stop("The worksheet is empty.")
   kinds <- pp_cell_kinds(raw)
-  header <- pp_detect_header_row(kinds, pp_cell_texts(raw))
+  texts <- pp_cell_texts(raw)
+  header <- pp_detect_header_row(kinds, texts)
   if (is.na(header)) pp_stop("The worksheet is empty.")
   body_rows <- if (header < nrow(raw)) (header + 1L):nrow(raw) else integer()
   labels <- vapply(raw[header, ], function(cell) {
@@ -172,6 +193,16 @@ pp_table_from_cells <- function(raw, text_numbers = FALSE) {
       }
     }
   }
+  # A total row at the end would count as one more period or item, so it is left out unless the user keeps it.
+  summary_rows <- body_rows[pp_summary_rows(vapply(body_rows, function(row) {
+    cells <- texts[row, keep]
+    c(cells[nzchar(cells)], "")[1L]
+  }, character(1)))]
+  if (length(summary_rows) && !keep_summary) {
+    body_rows <- body_rows[body_rows < summary_rows[1L]]
+    body_rows <- body_rows[seq_len(max(which(rowSums(kinds[body_rows, keep, drop = FALSE] != "empty") > 0L)))]
+  }
+  row_texts <- function(rows) vapply(rows, function(row) pp_row_text(texts[row, keep]), character(1))
   data <- lapply(which(keep), function(j) pp_simplify_cells(raw[[j]][body_rows]))
   data <- as.data.frame(stats::setNames(data, labels), check.names = FALSE, stringsAsFactors = FALSE)
   if (text_numbers) {
@@ -186,6 +217,9 @@ pp_table_from_cells <- function(raw, text_numbers = FALSE) {
   attr(data, "pp_rows") <- body_rows
   attr(data, "pp_letters") <- stats::setNames(letters, names(data))
   attr(data, "pp_note_rows") <- note_rows
+  attr(data, "pp_left_out") <- rbind(pp_left_out(summary_rows, row_texts(summary_rows), "summary"),
+                                     pp_left_out(note_rows, row_texts(note_rows), "note"))
+  attr(data, "pp_summary_kept") <- keep_summary
   data
 }
 
@@ -221,17 +255,60 @@ pp_read_csv_table <- function(lines, separator, ...) {
            warning = problem, error = problem)
 }
 
+# Leaves a total row at the end of a CSV table out and types the columns again without it.
+pp_csv_summary <- function(data, mark = ".", keep_summary = FALSE) {
+  cells <- as.matrix(as.data.frame(lapply(data, function(x) trimws(as.character(x))), stringsAsFactors = FALSE))
+  cells[is.na(cells)] <- ""
+  rows <- pp_summary_rows(apply(cells, 1L, function(row) c(row[nzchar(row)], "")[1L]))
+  left <- pp_left_out(rows + 1L, apply(cells[rows, , drop = FALSE], 1L, pp_row_text), "summary")
+  if (length(rows) && !keep_summary) {
+    text <- vapply(data, is.character, logical(1))
+    data <- data[seq_len(rows[1L] - 1L), , drop = FALSE]
+    if (!is.null(mark)) data[text] <- lapply(data[text], utils::type.convert, as.is = TRUE, dec = mark)
+  }
+  attr(data, "pp_left_out") <- left
+  attr(data, "pp_summary_kept") <- keep_summary
+  data
+}
+
+# Shows the rows of a file that were not imported and lets the user keep a total row as data. key() names the
+# file and worksheet, data() is the table as it was read. Returns TRUE while the total row is kept.
+pp_left_out_server <- function(input, output, session, key, data, id = "left_out") {
+  kept <- shiny::reactiveVal(character())
+  button <- paste0(id, "_summary")
+  output[[id]] <- shiny::renderUI({
+    table <- tryCatch(data(), error = function(e) NULL)
+    left <- attr(table, "pp_left_out")
+    if (is.null(left) || !nrow(left)) return(NULL)
+    describe <- function(rows) paste(sprintf("row %d (%s)", rows$row, rows$text), collapse = ", ")
+    summary <- left[left$kind == "summary", , drop = FALSE]
+    notes <- left[left$kind == "note", , drop = FALSE]
+    shiny::tagList(
+      if (nrow(summary)) {
+        used <- isTRUE(attr(table, "pp_summary_kept"))
+        shiny::div(class = "alert alert-warning", sprintf(if (used) "A total is used as data: %s. " else "Not imported, because it looks like a total: %s. ", describe(summary)),
+          shiny::actionButton(session$ns(button), if (used) "Leave it out" else "Use it as data", class = "btn-sm"))
+      },
+      if (nrow(notes)) shiny::p(class = "help-block", sprintf("Not imported, because it looks like a note: %s.", describe(notes))))
+  })
+  shiny::observeEvent(input[[button]], {
+    current <- kept()
+    kept(if (key() %in% current) setdiff(current, key()) else c(current, key()))
+  })
+  shiny::reactive(key() %in% kept())
+}
+
 # A text column whose values are all numbers and at least one is written with a decimal comma (10,5).
 pp_comma_numbers <- function(x) {
   values <- if (is.character(x)) trimws(x[!is.na(x)]) else character()
   length(values) > 0L && all(grepl("^[+-]?[0-9]+(,[0-9]+)?$", values)) && any(grepl(",", values, fixed = TRUE))
 }
 
-pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", decimal = "auto", text_numbers = TRUE) {
+pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", decimal = "auto", text_numbers = TRUE, keep_summary = FALSE) {
   extension <- tolower(tools::file_ext(filename))
   if (extension == "xlsx") {
     if (!requireNamespace("readxl", quietly = TRUE)) pp_stop("The readxl package is required for Excel files.")
-    data <- pp_read_excel_table(path, sheet, text_numbers)
+    data <- pp_read_excel_table(path, sheet, text_numbers, keep_summary)
   } else if (extension == "csv") {
     if (!decimal %in% c("auto", ".", ",")) pp_stop("Select a decimal mark.")
     lines <- pp_csv_lines(path)
@@ -264,6 +341,7 @@ pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", de
         if (all(after[before]) && sum(after) > sum(before)) { data <- comma; mark <- "," }
       }
     }
+    data <- pp_csv_summary(data, mark, keep_summary)
     attr(data, "pp_decimal") <- mark
   } else pp_stop("Upload an .xlsx or .csv file.")
   if (!ncol(data)) pp_stop("The file contains no columns.")
@@ -424,6 +502,7 @@ data_management_ui <- function(id, shared = FALSE) {
         shiny::selectInput(ns("time_unit"), "Calendar interval",
           c("Numeric periods / row order" = "period", "Hourly" = "hour", "Daily" = "day", "Weekly" = "week", "Monthly" = "month", "Quarterly" = "quarter", "Yearly" = "year")))),
     shiny::uiOutput(ns("status")),
+    shiny::uiOutput(ns("left_out")),
     shiny::tagAppendAttributes(id = ns("editor"), pp_more("Check or edit data", open = TRUE,
       shiny::uiOutput(ns("summary")),
       shiny::div(class = "pp-row-actions",
@@ -455,12 +534,15 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       sheets <- file_sheets()
       if (length(input$sheet) == 1L && input$sheet %in% sheets) input$sheet else if (length(sheets)) sheets[1L] else NULL
     })
+    file_key <- shiny::reactive(if (is.null(source_file())) "manual" else paste(c(source_file()$datapath, file_sheet()), collapse = "|"))
+    keep_summary <- pp_left_out_server(input, output, session, file_key,
+      function() structure(list(), pp_left_out = rv$source$left_out, pp_summary_kept = rv$source$summary_kept))
     upload_key <- shiny::reactive({
       file <- source_file()
       if (is.null(file)) return(NULL)
       if (tolower(tools::file_ext(file$name)) == "xlsx") {
-        list(file$datapath, file_sheet())
-      } else list(file$datapath, input$separator, input$decimal)
+        list(file$datapath, file_sheet(), keep_summary())
+      } else list(file$datapath, input$separator, input$decimal, keep_summary())
     })
     # Edited rows of every file, so switching between files does not lose them.
     edited <- list()
@@ -518,7 +600,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       result <- if (!is.null(known)) known$data
         else if (is.null(file)) data.frame(Period = numeric(), Demand = numeric())
         else tryCatch(pp_read_dataset(file$datapath, file$name,
-                                      file_sheet(), input$separator, input$decimal), error = identity)
+                                      file_sheet(), input$separator, input$decimal, keep_summary = keep_summary()), error = identity)
       current_key <<- if (inherits(result, "error")) NULL else key
       if (inherits(result, "error")) {
         rv$import_error <- paste("Import failed:", conditionMessage(result), "The previous table is retained; forecasting is blocked until a valid file is loaded.")
@@ -531,6 +613,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
                           sheet = if (tolower(tools::file_ext(file$name)) == "xlsx") file_sheet() else NULL,
                           header_row = attr(result, "pp_header_row"),
                           note_rows = attr(result, "pp_note_rows"),
+                          left_out = attr(result, "pp_left_out"), summary_kept = attr(result, "pp_summary_kept"),
                           rows = attr(result, "pp_rows"), letters = attr(result, "pp_letters"),
                           text_numbers = attr(result, "pp_text_numbers"), skipped_rows = attr(result, "pp_skipped_rows"),
                           decimal = attr(result, "pp_decimal"),

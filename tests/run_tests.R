@@ -840,6 +840,31 @@ local({
     })
   })
 
+  check("B03 a total row is left out with a notice and can be used as data", {
+    data <- read_excel("total")
+    left <- attr(data, "pp_left_out")
+    stopifnot(nrow(data) == 8L, is.numeric(data$Period), left$row == 10L, left$text == "Total | 360", left$kind == "summary",
+              nrow(read_excel("total", keep_summary = TRUE)) == 9L)
+    stopifnot(all(pp_summary_label(c("Total", "Grand Total:", "TOPLAM", "Genel Toplam", "Ara toplam", "Ortalama", "Total 2026"))),
+              !any(pp_summary_label(c("Jan", "Totally new item", "Total station", "Sumac", "A-1", "Meaning"))))
+    path <- tempfile(fileext = ".csv"); writeLines(c("Period;Demand", "1;10,5", "2;20,5", "Toplam;31"), path)
+    data <- pp_read_dataset(path, "total.csv")
+    stopifnot(identical(data$Period, 1:2), identical(data$Demand, c(10.5, 20.5)), attr(data, "pp_left_out")$row == 4L)
+    unlink(path)
+    seen <- new.env()
+    shiny::testServer(data_management_server, session = recording_session(seen), {
+      session$setInputs(period_column = "Period", target = "Demand", time_unit = "period", separator = "auto", decimal = "auto")
+      session$setInputs(file = upload_of("total"))
+      stopifnot(length(bundle()$y) == 8L, bundle()$labels[9] == "9", grepl("row 10 (Total | 360)", output$left_out$html, fixed = TRUE))
+      close_to(average_3(bundle()$y), 70)
+      session$setInputs(left_out_summary = 1)
+      stopifnot(length(bundle()$y) == 9L, grepl("Leave it out", output$left_out$html, fixed = TRUE))
+      close_to(average_3(bundle()$y), 170)
+      session$setInputs(left_out_summary = 2)
+      close_to(average_3(bundle()$y), 70)
+    })
+  })
+
   cat(sprintf("\nMethod checks: %d passed; %d failed.\n",passed,length(failures)))
   if (length(failures)) stop(paste(failures,collapse="\n"),call.=FALSE)
 })

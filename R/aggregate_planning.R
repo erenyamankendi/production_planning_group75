@@ -38,6 +38,7 @@ aggregate_planning_ui <- function(id) {
             c("Detect automatically" = "auto", "Comma" = ",", "Semicolon" = ";", "Tab" = "tab"))),
           shiny::conditionalPanel("output.is_csv === 'yes'", ns = ns, shiny::selectInput(ns("decimal"), "CSV decimal mark",
             c("Detect automatically" = "auto", "Point (.)" = ".", "Comma (,)" = ","))))),
+        shiny::uiOutput(ns("left_out")),
         shiny::conditionalPanel("output.has_data === 'yes'", ns = ns, pp_edit_ui(ns, "edit", "Aggregate Planning")))),
     shiny::div(class = "pp-panel",
       shiny::h4("Periods"),
@@ -258,13 +259,15 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
           if (!length(sheets)) pp_stop("The Excel worksheets could not be read.")
           sheet <- input$worksheet
           if (is.null(sheet) || !sheet %in% sheets) sheet <- default_sheet()
-          pp_read_dataset(file$datapath, file$name, sheet = sheet)
+          pp_read_dataset(file$datapath, file$name, sheet = sheet, keep_summary = keep_summary())
         } else {
-          pp_read_dataset(file$datapath, file$name, separator = input$separator, decimal = input$decimal)
+          pp_read_dataset(file$datapath, file$name, separator = input$separator, decimal = input$decimal, keep_summary = keep_summary())
         }
       }, error = identity)
     })
-    file_key <- shiny::reactive(paste(c(source_file()$datapath, input$worksheet, input$separator, input$decimal, "none"), collapse = "|"))
+    keep_summary <- pp_left_out_server(input, output, session,
+      shiny::reactive(paste(c(source_file()$datapath, input$worksheet), collapse = "|")), function() file_data())
+    file_key <- shiny::reactive(paste(c(source_file()$datapath, input$worksheet, input$separator, input$decimal, keep_summary(), "none"), collapse = "|"))
     imported <- pp_edit_server(input, output, session, "edit", file_data, file_key, reset)
     output$has_data <- shiny::renderText(if (is.data.frame(file_data())) "yes" else "no")
     shiny::outputOptions(output, "has_data", suspendWhenHidden = FALSE)
