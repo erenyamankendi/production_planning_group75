@@ -765,8 +765,8 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
             sprintf(" It differs from every price in the table: check that the price breaks belong to %s.",
               if (is.null(s$row)) "this item" else paste("item", s$label)) else ""),
         "A candidate below its range is raised to the range's first quantity; an EOQ above its range is capped at the range's last quantity and is never priced at the lower price.",
-        if (r$whole_total < r$total - 1e-9 * max(1, r$total)) sprintf(paste("The course rule rounds the EOQ up. Among all whole quantities,",
-          "%s units at %s per unit would cost %s, which is %s less per year."), fmt(r$whole_q), fmt(r$whole_price), fmt(r$whole_total, 2), fmt(r$total - r$whole_total, 2)),
+        if (r$whole_total < r$total - 1e-9 * max(1, r$total)) sprintf(paste("The EOQ is rounded up, as in the course. Among all whole quantities,",
+          "%s at %s per unit would cost %s, which is %s less per year."), paste(fmt(r$whole_q), if (r$whole_q == 1) "unit" else "units"), fmt(r$whole_price), fmt(r$whole_total, 2), fmt(r$total - r$whole_total, 2)),
         if (r$tie) "Several candidates have the same lowest cost; the smaller order quantity is selected.")
       report(r, sentence, notes)
     })

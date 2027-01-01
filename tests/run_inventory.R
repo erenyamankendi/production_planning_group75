@@ -214,6 +214,9 @@ local({
     larger <- inv_discount(10, 11, data.frame(min_qty = 0, unit_price = 10), "direct", 200)
     near(c(small$q, small$total, small$whole_q), c(2, 250, 1)); near(small$whole_total, 250)
     near(c(larger$q, larger$total, larger$whole_q, larger$whole_total), c(2, 355, 1, 310))
+    # discount.xlsx of the Excel test: the rounded-up Q = 2 costs 313, the whole quantity 1 costs 311.
+    excel <- inv_discount(6, 1, data.frame(min_qty = c(1, 10), unit_price = c(50, 49)), "rate", rate_percent = 20)
+    near(c(excel$q, excel$total, excel$table$total[2], excel$whole_q, excel$whole_total), c(2, 313, 343.6, 1, 311))
     set.seed(12)
     for (i in 1:60) {
       D <- sample(5:400, 1); S <- sample(1:40, 1); starts <- c(0, sort(sample(2:60, sample(0:3, 1))))
