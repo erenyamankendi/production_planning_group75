@@ -204,6 +204,15 @@ inv_items_table <- function(raw, mapping) {
   out
 }
 
+# An item of the file needs its own demand and unit cost. The boxes on the page fill in only the optional values
+# (S, h, production rate, lead time), so an order is never based on another item's demand.
+inv_check_item <- function(row) {
+  missing <- Filter(function(field) is.na(row[[field]]), c("demand", "unit_cost"))
+  if (length(missing)) inv_stop(paste(inv_item_fields[missing], collapse = " and "), if (length(missing) > 1L) " are" else " is",
+    " empty in the file for item ", row$code, ". Enter it under Check or edit data.")
+  invisible(row)
+}
+
 # Average of the forecast periods and what the user should know about it. EOQ, EPQ and discount assume a constant demand.
 inv_forecast_demand <- function(sent) {
   values <- as.numeric(sent$demand)
@@ -427,18 +436,22 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
     })
 
     # ---- single-item inputs (manual or from the selected file row)
-    single <- shiny::reactive(tryCatch({
-      units <- list(demand = input$demand_unit, lead = input$lead_unit)
-      if (identical(units$demand, "none")) inv_stop("How long is one forecast period? Choose it under Time units, Demand is given per.")
-      row <- NULL
-      if (identical(input$item_source, "file")) {
+    item_row <- shiny::reactive(tryCatch({
+      if (!identical(input$item_source, "file")) NULL else {
         if (is.null(source_file())) inv_stop("Choose a file with an item list, or choose Enter values.")
         data <- items()
         if (failed(data)) stop(data)
         index <- suppressWarnings(as.integer(input$item))
-        if (is.na(index) || index < 1L || index > nrow(data)) inv_stop("Select an item from the uploaded list.")
-        row <- data[index, , drop = FALSE]
+        if (!length(index) || is.na(index) || index < 1L || index > nrow(data)) inv_stop("Select an item from the uploaded list.")
+        data[index, , drop = FALSE]
       }
+    }, error = identity))
+    single <- shiny::reactive(tryCatch({
+      units <- list(demand = input$demand_unit, lead = input$lead_unit)
+      if (identical(units$demand, "none")) inv_stop("How long is one forecast period? Choose it under Time units, Demand is given per.")
+      row <- item_row()
+      if (failed(row)) stop(row)
+      if (!is.null(row)) inv_check_item(row)
       pick <- function(field, manual) {
         if (!is.null(row) && !is.na(row[[field]])) list(value = row[[field]], source = "File") else list(value = manual, source = "Manual")
       }
@@ -469,11 +482,11 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
     }, error = identity))
 
     output$supplied <- shiny::renderText({
-      s <- single()
-      row <- if (failed(s)) NULL else s$row
-      if (is.null(row)) return("")
+      row <- item_row()
+      if (is.null(row) || failed(row)) return("")
+      # Demand and unit cost always come from the file, also while they are missing there.
       fields <- setdiff(names(inv_item_fields), "code")
-      paste0("|", paste(fields[!vapply(fields, function(field) is.na(row[[field]]), logical(1))], collapse = "|"), "|")
+      paste0("|", paste(fields[fields %in% c("demand", "unit_cost") | !vapply(fields, function(field) is.na(row[[field]]), logical(1))], collapse = "|"), "|")
     })
     shiny::outputOptions(output, "supplied", suspendWhenHidden = FALSE)
     output$inputs_status <- shiny::renderUI({
@@ -614,6 +627,7 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       status <- rep("OK", nrow(data))
       for (i in seq_len(nrow(data))) {
         outcome <- tryCatch({
+          inv_check_item(data[i, , drop = FALSE])
           demand <- inv_rate_per_year(data$demand[i], input$demand_unit, W())
           S <- if (!is.na(data$order_cost[i])) data$order_cost[i] else input$order_cost
           h <- if (!is.na(data$holding[i])) data$holding[i] else inv_holding(input$holding_mode, input$holding, input$holding_rate, data$unit_cost[i])$h

@@ -206,4 +206,21 @@ local({
     near(abc()$table$share_percent[1], 80 / 88 * 100)
   })
   cat("PASS B05 item codes and production rates keep their own columns.\n")
+  # B07: an item without demand gets no order from the boxes, alone or in the table of all items.
+  shiny::testServer(inventory_server, {
+    do.call(session$setInputs, defaults)
+    session$setInputs(holding_mode = "direct", holding = 2, lead_time = 0, item_source = "file", abc_source = "file", file = excel_test("split"))
+    use_suggested_columns(session, "split", "Sheet1")
+    session$setInputs(item = "2")
+    message <- "Demand is empty in the file for item missing"
+    stopifnot(failed(single()), failed(eoq()), failed(epq()), failed(discount()), grepl(message, conditionMessage(eoq()), fixed = TRUE),
+      grepl(message, html(output$inputs_status), fixed = TRUE), grepl("available once", html(output$eoq_download_ui)),
+      identical(eoq_all()$Status[1], "OK"), grepl(message, eoq_all()$Status[2], fixed = TRUE), is.na(eoq_all()$Q[2]),
+      grepl("item missing", conditionMessage(abc()), fixed = TRUE), identical(output$supplied, "|demand|unit_cost|"))
+    session$setInputs(item = "1")
+    stopifnot(eoq()$q == eoq_all()$Q[1])
+    session$setInputs(item = "2", edit_table_cell_edit = list(row = 2L, col = 1L, value = "1000"))
+    stopifnot(eoq()$q == 100, eoq_all()$Q[2] == 100, single()$used$Source[1] == "File", single()$used$Source[3] == "Manual", !failed(abc()))
+  })
+  cat("PASS B07 a missing demand blocks one item until it is entered, with the same answer in both EOQ results.\n")
 })
