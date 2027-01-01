@@ -61,4 +61,35 @@ local({
             identical(pp_compare_open("moving_average", compared$inputs$moving_average)$parameter_mode, "auto"),
             identical(pp_compare_open("auto_arima", compared$inputs$auto_arima), compared$inputs$auto_arima))
   cat("PASS the opened method searches its settings again with all periods\n")
+
+  # Workbooks of the Excel test of January 2027. Each block starts with the finding it covers.
+  excel_test <- function(name) file.path(app, "tests", "fixtures", "excel_findings", paste0(name, ".xlsx"))
+  upload <- function(path) data.frame(name = basename(path), size = 1, type = "", datapath = path)
+  # B06: names such as 001 survive two rounds of download and upload.
+  file <- excel_test("layout")
+  for (round in 1:3) {
+    found <- facility_read_file(file, "layout.xlsx", facility_layout_tables)
+    testServer(facility_layout_server, {
+      session$setInputs(trips = found$trips, distances = found$distances, centroids = found$centroids, distance_source = "table",
+        costs = "Machine,A,B\nM1,M,2\nM2,3,4", relations = "Department,001,002\n001,,E\n002,,", unit_cost = 1)
+      stopifnot(from_to()$total_cost == 70, identical(rownames(from_to()$cost), c("001", "002")))
+      file <<- tempfile(fileext = ".xlsx"); file.copy(output$tables_file, file)
+    })
+    trips <- readxl::read_excel(file, sheet = "Trips")
+    stopifnot(identical(trips$Department, c("001", "002")), identical(names(trips), c("Department", "001", "002")), is.numeric(trips$`001`),
+              identical(readxl::read_excel(file, sheet = "Assignment costs")$A, c("M", "3")))
+  }
+  file <- excel_test("loc")
+  for (round in 1:3) {
+    found <- facility_read_file(file, "loc.xlsx", facility_location_tables)
+    testServer(facility_location_server, {
+      session$setInputs(points = found$points, candidates = found$candidates, metric = "rectilinear")
+      file <<- tempfile(fileext = ".xlsx"); file.copy(output$tables_file, file)
+    })
+    for (sheet in c("Points", "Candidates")) {
+      table <- readxl::read_excel(file, sheet = sheet)
+      stopifnot(identical(table$Name, c("001", "002")), is.numeric(table$X))
+    }
+  }
+  cat("PASS B06 downloaded facility tables keep names such as 001 and can be uploaded again\n")
 })

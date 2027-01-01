@@ -103,7 +103,8 @@ facility_source_server <- function(input, output, session, library, use, tables,
   output$tables_file <- shiny::downloadHandler(filename = paste0(gsub("_", "-", use), "-tables.xlsx"), content = function(file) {
     data <- lapply(names(tables), function(id) tryCatch({
       table <- facility_read_table(input[[id]], sheets[[id]])
-      table[] <- lapply(table, function(x) {
+      # The first column holds names, so 001 is written as text. The other columns hold measures or marks such as M.
+      table[-1L] <- lapply(table[-1L], function(x) {
         values <- suppressWarnings(as.numeric(x))
         if (any(nzchar(x)) && !any(nzchar(x) & is.na(values))) values else x
       })
