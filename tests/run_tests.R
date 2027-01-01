@@ -397,6 +397,17 @@ local({
               pp_guess_time_unit(as.Date(c("2026-01-05","2026-01-12")))=="week",
               pp_guess_time_unit(c("2026-01-01","2026-01-02"))=="day",pp_guess_time_unit(1:3)=="period")
   })
+  check("A wrong cell in the only numeric column is imported and named by its row", {
+    path <- tempfile(fileext=".csv")
+    on.exit(unlink(path),add=TRUE)
+    dates <- sprintf("2024-%02d-01",1:6)
+    writeLines(c("Date,Demand",paste(dates,c(10,12,"abc",15,11,14),sep=",")),path)
+    data <- pp_read_dataset(path,"wrong_cell.csv")
+    wrong <- pp_wrong_number(data,"Date")
+    stopifnot(nrow(data)==6L,wrong$column=="Demand",wrong$row==3L,wrong$value=="abc")
+    writeLines(c("Name,Note",paste(c("a","b","c"),"text",sep=",")),path)
+    fails(pp_read_dataset(path,"text_only.csv"),"no numeric data column")
+  })
   check("Data editing maps DT columns correctly and deletion uses the confirmed selection", {
     shiny::testServer(data_management_server,{
       session$setInputs(period_column="Period",target="Demand",time_unit="period")

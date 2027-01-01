@@ -189,7 +189,8 @@ pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", de
     pp_stop("Column names must be non-empty and unique. Correct the file headers.")
   }
   numeric_columns <- vapply(data, function(x) is.numeric(x) && !inherits(x, c("Date", "POSIXt")) && any(is.finite(x)), logical(1))
-  if (!any(numeric_columns)) {
+  # A column of numbers with a few wrong cells is let in, so the module can name the cell to correct.
+  if (!any(numeric_columns) && is.null(pp_wrong_number(data))) {
     where <- if (extension == "xlsx" && length(sheet)) sprintf("Worksheet '%s'", sheet) else "The file"
     pp_stop(sprintf(paste("%s has no numeric data column (found: %s). It looks like a calculation template, not a time series.",
                           "Load a table with one row per period, for example Period | Demand. If the values come from formulas, save the file in Excel first."),
