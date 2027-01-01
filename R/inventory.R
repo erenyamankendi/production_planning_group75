@@ -152,18 +152,40 @@ inv_item_fields <- c(code = "Item code", demand = "Demand", unit_cost = "Unit co
   order_cost = "Ordering / setup cost S", holding = "Holding cost h (per unit per year)",
   production = "Production rate P", lead_time = "Lead time")
 
+inv_header_names <- list(
+  code = c("itemcode", "item", "itemno", "itemid", "itemname", "code", "sku", "part", "partno", "partnumber", "product",
+    "productcode", "productid", "productname", "name", "kod", "urunkodu", "urun", "urunadi", "stokkodu", "malzemekodu", "malzeme"),
+  demand = c("demand", "annualdemand", "usage", "annualusage", "quantity", "qty", "sales", "talep", "yilliktalep", "satis", "miktar"),
+  unit_cost = c("unitcost", "cost", "unitprice", "price", "unitvalue", "value", "birimmaliyet", "maliyet", "birimfiyat", "fiyat"),
+  order_cost = c("orderingcost", "ordercost", "setupcost", "orderingsetupcost", "siparismaliyeti", "hazirlikmaliyeti"),
+  holding = c("holdingcost", "carryingcost", "stoktutmamaliyeti", "eldebulundurmamaliyeti"),
+  production = c("productionrate", "prodrate", "production", "uretimhizi"),
+  lead_time = c("leadtime", "lead", "teminsuresi", "tedariksuresi"))
+
+# The file column for every field. Whole names come first for all fields, and only then parts of names, so
+# Production_rate is never taken as a product code. The attribute "unclear" lists fields with several matches.
 inv_guess_columns <- function(headers) {
-  key <- gsub("[^a-z]", "", tolower(headers))
-  patterns <- list(code = "item|code|sku|part|product|name", order_cost = "order|setup",
-    holding = "hold|carry", production = "production|prodrate", lead_time = "lead",
-    demand = "demand|usage|quantity|qty|sales", unit_cost = "unitcost|price|cost|value")
-  taken <- character()
-  guess <- list()
-  for (field in names(patterns)) {
-    hit <- setdiff(headers[grepl(patterns[[field]], key)], taken)
-    guess[[field]] <- if (length(hit)) hit[1] else ""
-    taken <- c(taken, guess[[field]])
+  key <- ap_header_key(sub(ap_unit_suffix_pattern, "", headers, perl = TRUE))
+  parts <- list(code = "^(?!.*(cost|price|demand|rate|maliyet|fiyat|talep)).*(item|code|sku|part|product(?!ion)|name|kod)",
+    order_cost = "order(?!quantity|qty)|setup|siparismaliyet", holding = "hold|carry", production = "production|prodrate|uretimhiz", lead_time = "lead|temin|tedarik",
+    demand = "demand|usage|quantity|qty|sales|talep", unit_cost = "unitcost|price|cost|value|maliyet|fiyat")
+  guess <- stats::setNames(as.list(rep("", length(parts))), names(parts))
+  unclear <- list()
+  assign_field <- function(field, hits) {
+    hits <- setdiff(hits, unlist(guess))
+    if (!length(hits)) return()
+    guess[[field]] <<- hits[1L]
+    if (length(hits) > 1L) unclear[[field]] <<- hits
   }
+  for (field in names(parts)) {
+    found <- match(key, inv_header_names[[field]])
+    assign_field(field, headers[order(found)][seq_len(sum(!is.na(found)))])
+  }
+  for (field in names(parts)) if (!nzchar(guess[[field]])) assign_field(field, headers[grepl(parts[[field]], key, perl = TRUE)])
+  # A column that another field took by its whole name is not a second choice.
+  unclear <- Filter(function(hits) length(hits) > 1L, lapply(stats::setNames(names(unclear), names(unclear)), function(field)
+    c(guess[[field]], setdiff(unclear[[field]], unlist(guess)))))
+  attr(guess, "unclear") <- unclear
   guess
 }
 
@@ -382,8 +404,15 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       if (is.null(source_file())) return(NULL)
       data <- items()
       if (failed(data)) return(shiny::div(class = "alert alert-warning", conditionMessage(data)))
-      shiny::div(class = "pp-chips", shiny::span(class = "pp-chip", source_file()$name),
-        shiny::span(class = "pp-chip", sprintf("%d item%s", nrow(data), if (nrow(data) == 1L) "" else "s")))
+      guess <- inv_guess_columns(names(file_items()))
+      unclear <- attr(guess, "unclear")
+      # Only while the suggested column is in use: another choice answers the question.
+      unclear <- unclear[vapply(names(unclear), function(field) identical(mapping()[[field]], guess[[field]]), logical(1))]
+      shiny::tagList(lapply(names(unclear), function(field) shiny::div(class = "alert alert-warning", sprintf(
+          "%s can come from the columns %s. %s is used. Change it under Which columns should the app read? if this is wrong.",
+          inv_item_fields[[field]], paste(unclear[[field]], collapse = ", "), guess[[field]]))),
+        shiny::div(class = "pp-chips", shiny::span(class = "pp-chip", source_file()$name),
+        shiny::span(class = "pp-chip", sprintf("%d item%s", nrow(data), if (nrow(data) == 1L) "" else "s"))))
     })
     output$template <- shiny::downloadHandler(filename = "inventory-items-template.csv", content = function(file) {
       utils::write.csv(data.frame(Item_code = c("X", "Y", "Z"), Demand = c(8, 3, 5), Unit_cost = c(10, 5, 1),

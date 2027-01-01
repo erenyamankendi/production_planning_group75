@@ -179,4 +179,31 @@ local({
     stopifnot(!failed(abc()))
   })
   cat("PASS: Inventory Planning recalculates on every change, blocks stale downloads, recovers, and reads CSV and Excel item lists alike.\n")
+  # Workbooks of the Excel test of January 2027. Each block starts with the finding it covers.
+  excel_test <- function(name) {
+    path <- file.path(app, "tests", "fixtures", "excel_findings", paste0(name, ".xlsx"))
+    data.frame(name = basename(path), size = 1, type = "", datapath = path, stringsAsFactors = FALSE)
+  }
+  # The column boxes take the suggested columns, as they do in the browser.
+  use_suggested_columns <- function(session, name, sheet = "Data") {
+    guess <- inv_guess_columns(names(inv_read_items(excel_test(name)$datapath, "x.xlsx", sheet)))
+    do.call(session$setInputs, stats::setNames(as.list(unlist(guess)), paste0("col_", names(guess))))
+  }
+  # B05: the production rate is not a product code, in any column order.
+  guess <- function(...) { found <- inv_guess_columns(c(...)); unlist(found[nzchar(unlist(found))]) }
+  columns <- c("Production_rate", "Item_code", "Demand", "Unit_cost")
+  for (i in 1:4) stopifnot(identical(guess(columns[c(i:4, seq_len(i - 1L))]),
+    c(code = "Item_code", production = "Production_rate", demand = "Demand", unit_cost = "Unit_cost")))
+  stopifnot(identical(guess("Ordering cost", "Product", "Talep", "Birim maliyet", "Order quantity"),
+              c(code = "Product", order_cost = "Ordering cost", demand = "Talep", unit_cost = "Birim maliyet")),
+            identical(attr(inv_guess_columns(c("Item", "Demand", "Sales", "Cost")), "unclear"), list(demand = c("Demand", "Sales"))),
+            !length(attr(inv_guess_columns(columns), "unclear")))
+  shiny::testServer(inventory_server, {
+    do.call(session$setInputs, defaults)
+    session$setInputs(file = excel_test("itemsWrong"), abc_source = "file")
+    use_suggested_columns(session, "itemsWrong")
+    stopifnot(identical(items()$code, c("ABC", "XYZ")), identical(items()$production, c(100, 200)), abc()$table$item[1] == "XYZ")
+    near(abc()$table$share_percent[1], 80 / 88 * 100)
+  })
+  cat("PASS B05 item codes and production rates keep their own columns.\n")
 })
