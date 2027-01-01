@@ -374,4 +374,18 @@ local({
     stopifnot(is.finite(value$plan$total_cost), !is.null(value$disaggregation))
   }
   cat("PASS every planning method and the disaggregation solve the example.\n")
+  # Workbooks of the Excel test of January 2027 (finding B04): an unfinished last period stays, with or without an empty Note column.
+  for (name in c("planBad", "planNote")) shiny::testServer(aggregate_planning_server, {
+    file <- file.path(app, "tests", "fixtures", "excel_findings", paste0(name, ".xlsx"))
+    session$setInputs(source = "file", demand_unit = "units", planning_unit = "units", days_unit = "days", separator = "auto", decimal = "auto",
+      file = data.frame(name = basename(file), size = 1, type = "", datapath = file), worksheet = "Data",
+      period_column = "Period", demand_column = "Demand", days_column = "Days")
+    fails(periods(), "Demand must be finite and non-negative at rows: 4")
+    stopifnot(!grepl("periods are ready", output$demand_status$html))
+    session$setInputs(edit_table_cell_edit = list(row = 4L, col = 1L, value = "130"))
+    fails(periods(), "Working time must be finite and non-negative at rows: 4")
+    session$setInputs(edit_table_cell_edit = list(row = 4L, col = 2L, value = "20"))
+    stopifnot(identical(periods()$period, c("Jan", "Feb", "Mar", "Apr")), sum(periods()$demand) == 505)
+  })
+  cat("PASS B04 an unfinished last period blocks the plan until it is completed.\n")
 })

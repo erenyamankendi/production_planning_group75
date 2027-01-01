@@ -865,6 +865,20 @@ local({
     })
   })
 
+  check("B04, B18 an unfinished last record stays in the table and real notes are listed with their text", {
+    for (name in c("planBad", "planNote")) stopifnot(nrow(read_excel(name)) == 4L, !nrow(attr(read_excel(name), "pp_left_out")))
+    fails(pp_series(read_excel("partial")$Demand), "rows: 9")
+    fails(pp_series(read_excel("missing")$Demand), "rows: 9")
+    items <- read_excel("itemsNote")
+    stopifnot(identical(items$Item_code, c("A", "B", "C")), is.na(items$Demand[3]))
+    data <- read_excel("note")
+    stopifnot(nrow(data) == 8L, identical(attr(data, "pp_left_out")$text, "Kaynak: ERP"), attr(data, "pp_left_out")$row == 10L)
+    close_to(average_3(data$Demand), 70)
+    # A total without a stored value and a note below it are both left out.
+    data <- pp_table_from_cells(sheet_cells(list("Month", "Demand"), list("Jan", 5), list("Feb", 6), list("Total", NA), list(NA, NA), list("Source ERP export", NA)))
+    stopifnot(nrow(data) == 2L, identical(attr(data, "pp_left_out")$kind, c("summary", "note")))
+  })
+
   cat(sprintf("\nMethod checks: %d passed; %d failed.\n",passed,length(failures)))
   if (length(failures)) stop(paste(failures,collapse="\n"),call.=FALSE)
 })

@@ -26,11 +26,13 @@ pp_cell_texts <- function(raw) {
   matrix(texts, nrow = nrow(raw))
 }
 
+pp_missing_marks <- c("n/a", "na", "nan", "-", "--", "?", "#n/a", "yok")
+
 # Text that stands for a value: a number, a date or a mark for a missing value. Column names are not like this.
 pp_value_text <- function(text) {
   text <- trimws(text)
   grepl("^[+-]?[0-9]+([.,][0-9]+)*$", text) | grepl("^[0-9]{1,4}[-./][0-9]{1,2}([-./][0-9]{1,4})?$", text) |
-    tolower(text) %in% c("n/a", "na", "nan", "-", "--", "?", "#n/a", "yok")
+    tolower(text) %in% pp_missing_marks
 }
 
 # Column names used by the sections, compared as whole names.
@@ -143,6 +145,27 @@ pp_summary_rows <- function(labels) {
   rows
 }
 
+# Rows below the last complete row that look like records with missing values: a mark such as n/a stands for a
+# value, or the first column continues as above (9 after 1 to 8, C after A and B). Totals and notes do not count.
+pp_unfinished_rows <- function(kinds, texts, last) {
+  above <- kinds[seq_len(last), , drop = FALSE]
+  key <- which(colSums(above != "empty") > 0L)[1L]
+  keys <- texts[seq_len(last), key]
+  keys <- keys[nzchar(keys)]
+  words <- function(text) lengths(strsplit(text, "[[:space:]]+"))
+  rows <- (last + 1L):nrow(kinds)
+  rows[vapply(rows, function(row) {
+    cells <- texts[row, ]
+    filled <- cells[nzchar(cells)]
+    if (!length(filled) || pp_summary_label(filled[1L])) return(FALSE)
+    if (any(tolower(cells[-key]) %in% pp_missing_marks)) return(TRUE)
+    text <- cells[key]
+    if (!nzchar(text) || grepl(":", text, fixed = TRUE) || grepl("^(note|not$|source|kaynak|checked|prepared|aciklama|comment|remark)", ap_header_key(text))) return(FALSE)
+    if (any(above[, key] == "number" | above[, key] == "date")) pp_value_text(text)
+    else nchar(text) <= 1.5 * max(nchar(keys)) && words(text) <= max(words(keys))
+  }, logical(1))]
+}
+
 pp_row_text <- function(cells) paste(cells[!is.na(cells) & nzchar(cells)], collapse = " | ")
 # Rows that were found but not imported, shown to the user by pp_left_out_server().
 pp_left_out <- function(rows, texts, kind) data.frame(row = as.integer(rows), text = as.character(texts), kind = rep(kind, length(rows)), stringsAsFactors = FALSE)
@@ -176,20 +199,35 @@ pp_table_from_cells <- function(raw, text_numbers = FALSE, keep_summary = FALSE)
     body_rows <- if (length(filled)) body_rows[seq_len(max(filled))] else integer()
     body <- body[seq_along(body_rows), , drop = FALSE]
     # Notes below the table ("Source: ...", "Checked by ..."): the rows after the last row with a number, date or
-    # logical value, when each fills at most half of the columns and the block is set apart by an empty row or
-    # puts text into a column that holds only numbers or dates above. They are reported, not imported.
-    # Otherwise the rows stay as data with missing values, so a last item without figures is not dropped.
+    # logical value, when each fills at most half of the columns in use and the block is set apart by an empty row
+    # or puts text into a column that holds only numbers or dates above. They are reported, not imported.
+    # Rows that look like a record with missing values stay as data, so the user is asked for the values.
     valued <- which(rowSums(body == "number" | body == "date" | body == "other") > 0L)
     if (length(valued) && max(valued) < length(body_rows)) {
       last <- max(valued)
-      trailing <- body[(last + 1L):length(body_rows), , drop = FALSE]
-      above <- body[seq_len(last), , drop = FALSE]
-      typed <- colSums(above == "number" | above == "date" | above == "other") > 0L & colSums(above == "text") == 0L
-      sparse <- all(rowSums(trailing != "empty") <= max(1L, sum(keep) %/% 2L))
-      separated <- all(trailing[1L, ] == "empty")
-      if (sparse && (separated || any(trailing[, typed, drop = FALSE] == "text"))) {
-        note_rows <- body_rows[(last + 1L):length(body_rows)][rowSums(trailing != "empty") > 0L]
-        body_rows <- body_rows[seq_len(last)]
+      unfinished <- pp_unfinished_rows(body, texts[body_rows, keep, drop = FALSE], last)
+      if (length(unfinished)) {
+        # Empty rows between the table and the record are not records themselves.
+        rows <- seq_along(body_rows)
+        rows <- rows[rows <= last | rows > max(unfinished) | rowSums(body != "empty") > 0L]
+        last <- match(max(unfinished), rows)
+        body_rows <- body_rows[rows]
+        body <- body[rows, , drop = FALSE]
+      }
+      # A total without a stored value ends the table, it is not part of the notes.
+      first_text <- function(row) c(Filter(nzchar, texts[body_rows[row], keep]), "")[1L]
+      while (last < length(body_rows) && pp_summary_label(first_text(last + 1L))) last <- last + 1L
+      if (last < length(body_rows)) {
+        trailing <- body[(last + 1L):length(body_rows), , drop = FALSE]
+        above <- body[seq_len(last), , drop = FALSE]
+        typed <- colSums(above == "number" | above == "date" | above == "other") > 0L & colSums(above == "text") == 0L
+        # Columns without any value do not count, so an empty Note column changes nothing.
+        sparse <- all(rowSums(trailing != "empty") <= max(1L, sum(colSums(above != "empty") > 0L) %/% 2L))
+        separated <- all(trailing[1L, ] == "empty")
+        if (sparse && (separated || any(trailing[, typed, drop = FALSE] == "text"))) {
+          note_rows <- body_rows[(last + 1L):length(body_rows)][rowSums(trailing != "empty") > 0L]
+          body_rows <- body_rows[seq_len(last)]
+        }
       }
     }
   }
