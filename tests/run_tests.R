@@ -812,6 +812,34 @@ local({
     stopifnot(identical(data$Item_code, c("7", "8")), identical(data$Machine, c("1", "2")), identical(data$Production_rate, c(5, 6)))
   })
 
+  # The message of a data box after a file is chosen, or the data it passes on.
+  upload_of <- function(name) data.frame(name = paste0(name, ".xlsx"), size = 1, type = "", datapath = excel_file(name))
+  # A session that keeps the values the server selects in the browser, by input name.
+  recording_session <- function(seen) {
+    session <- shiny::MockShinySession$new()
+    unlockBinding("sendInputMessage", session)
+    session$sendInputMessage <- function(inputId, message) assign(sub(".*-", "", inputId), message$value, envir = seen)
+    session
+  }
+  check("B02 a wrong demand cell is named and never replaced by the price series", {
+    seen <- new.env()
+    shiny::testServer(data_management_server, session = recording_session(seen), {
+      session$setInputs(period_column = "Period", target = "Price", time_unit = "period", separator = "auto", decimal = "auto", sheet = "Data")
+      session$setInputs(file = upload_of("fallback"))
+      stopifnot(identical(seen$target, ""))
+      session$setInputs(target = seen$target)
+      fails(bundle(), 'Column Demand is not numeric: row 4 holds "hata" (fallback.xlsx, sheet Data, cell B5)')
+      session$setInputs(target = "Price") # a deliberate choice is allowed
+      close_to(average_3(bundle()$y), 5)
+      session$setInputs(target = "")
+      session$setInputs(table_cell_edit = list(row = 4L, col = 1L, value = "40"))
+      stopifnot(identical(seen$target, "Demand"))
+      session$setInputs(target = seen$target)
+      close_to(average_3(bundle()$y), 70)
+      stopifnot(bundle()$name == "Demand")
+    })
+  })
+
   cat(sprintf("\nMethod checks: %d passed; %d failed.\n",passed,length(failures)))
   if (length(failures)) stop(paste(failures,collapse="\n"),call.=FALSE)
 })

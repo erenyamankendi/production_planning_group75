@@ -182,6 +182,9 @@ pp_table_from_cells <- function(raw, text_numbers = FALSE) {
   # Rows with numbers above the header are not read, so the user is told about them.
   attr(data, "pp_skipped_rows") <- which(rowSums(kinds[seq_len(header - 1L), , drop = FALSE] == "number") > 0L)
   attr(data, "pp_header_row") <- header
+  # Where each value stands in the worksheet, so a message can name the cell.
+  attr(data, "pp_rows") <- body_rows
+  attr(data, "pp_letters") <- stats::setNames(letters, names(data))
   attr(data, "pp_note_rows") <- note_rows
   data
 }
@@ -462,7 +465,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
     # Edited rows of every file, so switching between files does not lose them.
     edited <- list()
     current_key <- "manual"
-    keep_edits <- function() if (!is.null(current_key)) edited[[current_key]] <<- list(data = rv$data, source = rv$source)
+    keep_edits <- function() if (!is.null(current_key)) edited[[current_key]] <<- list(data = rv$data, source = rv$source, target = input$target)
     output$excel_sheet_ui <- shiny::renderUI({
       file <- source_file()
       if (is.null(file) || tolower(tools::file_ext(file$name)) != "xlsx") return(NULL)
@@ -489,14 +492,18 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       }
       invisible()
     }
+    # A demand column that holds a wrong cell is never replaced by another number column such as Price.
+    # The series then stays empty until the user corrects the cell or chooses a series.
     update_target <- function(data, period, selected) {
       numeric_columns <- names(data)[vapply(data, function(x) is.numeric(x) && !inherits(x, c("Date", "POSIXt")), logical(1))]
       candidates <- setdiff(numeric_columns, period)
       if (is.null(selected) || !selected %in% candidates) {
-        demand <- candidates[tolower(candidates) %in% c("demand", "sales", "failures", "value", "cars", "talep", "satış", "satis")]
-        selected <- if (length(demand)) demand[1] else if (length(candidates)) candidates[1] else character()
+        demand <- pp_demand_column(data, period)
+        selected <- if (length(demand)) intersect(demand, candidates)
+          else if (is.null(pp_wrong_number(data, period))) utils::head(candidates, 1L) else character()
       }
-      shiny::updateSelectInput(session, "target", choices = candidates, selected = selected)
+      shiny::updateSelectInput(session, "target", selected = if (length(selected)) selected else "",
+        choices = if (length(selected)) candidates else c("Choose a series" = "", stats::setNames(candidates, candidates)))
     }
     # The table opens by itself for manual entry and closes once a file supplies the rows.
     show_editor <- function(open) session$sendCustomMessage("pp-open", list(id = session$ns("editor"), open = open))
@@ -524,6 +531,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
                           sheet = if (tolower(tools::file_ext(file$name)) == "xlsx") file_sheet() else NULL,
                           header_row = attr(result, "pp_header_row"),
                           note_rows = attr(result, "pp_note_rows"),
+                          rows = attr(result, "pp_rows"), letters = attr(result, "pp_letters"),
                           text_numbers = attr(result, "pp_text_numbers"), skipped_rows = attr(result, "pp_skipped_rows"),
                           decimal = attr(result, "pp_decimal"),
                           decimal_detected = identical(input$decimal, "auto"))
@@ -531,7 +539,8 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
         headers <- tolower(columns)
         day_column <- columns[match("day", headers)]
         cars_column <- columns[match("cars", headers)]
-        target <- input$target
+        # A series chosen for an earlier file is not a choice for this one.
+        target <- known$target
         if (!is.na(day_column) && !is.na(cars_column)) {
           period <- day_column
           target <- cars_column
@@ -611,6 +620,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
         }
       }
       rv$data <- rbind(data, row)
+      if (length(rv$source$rows)) rv$source$rows <- c(rv$source$rows, NA_integer_)
       rownames(rv$data) <- NULL
       rv$redraw <- rv$redraw + 1L
       rv$revision <- rv$revision + 1L
@@ -635,6 +645,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       }
       if (length(selected)) {
         rv$data <- rv$data[-selected, , drop = FALSE]
+        if (length(rv$source$rows)) rv$source$rows <- rv$source$rows[-selected]
         rv$redraw <- rv$redraw + 1L
         rv$revision <- rv$revision + 1L
         rv$pending_delete <- integer()
@@ -654,7 +665,9 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
         shiny::showNotification("Text period labels have no calendar order, so the rows were not sorted. Arrange them in the file, or use a date or number column.", type = "warning")
         return()
       }
-      rv$data <- rv$data[order(keys, na.last = TRUE), , drop = FALSE]
+      sorted <- order(keys, na.last = TRUE)
+      rv$data <- rv$data[sorted, , drop = FALSE]
+      if (length(rv$source$rows)) rv$source$rows <- rv$source$rows[sorted]
       rownames(rv$data) <- NULL
       rv$redraw <- rv$redraw + 1L
       rv$revision <- rv$revision + 1L
@@ -663,12 +676,24 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       if (!is.null(rv$import_error)) pp_stop(rv$import_error)
       if (!nrow(rv$data)) pp_stop("Choose a file, or add rows under Check or edit data.")
       if (is.null(input$target) || !input$target %in% names(rv$data) || !is.numeric(rv$data[[input$target]])) {
-        wrong <- pp_wrong_number(rv$data, input$period_column)
-        if (!is.null(wrong)) pp_stop(sprintf('Column %s is not numeric: row %d holds "%s". Correct it under Check or edit data.', wrong$column, wrong$row, wrong$value))
-        comma <- names(rv$data)[vapply(rv$data, pp_comma_numbers, logical(1))]
-        pp_stop(paste0("Choose a numeric series to forecast.", if (length(comma)) sprintf(paste(
+        commas <- names(rv$data)[vapply(rv$data, pp_comma_numbers, logical(1))]
+        demand <- pp_demand_column(rv$data, input$period_column)
+        wrong <- if (length(demand) && !demand %in% commas) pp_wrong_cell(rv$data, demand)
+        if (is.null(wrong)) wrong <- pp_wrong_number(rv$data, input$period_column)
+        if (!is.null(wrong)) {
+          source <- rv$source
+          row <- if (length(source$rows) == nrow(rv$data)) source$rows[wrong$row] else NA
+          letter <- source$letters[wrong$column]
+          place <- paste(c(source$name, if (length(source$sheet)) paste("sheet", source$sheet),
+            if (length(letter) && !is.na(row) && !is.na(letter)) paste0("cell ", letter, row)), collapse = ", ")
+          others <- setdiff(names(rv$data)[vapply(rv$data, function(x) is.numeric(x) && !inherits(x, c("Date", "POSIXt")), logical(1))], input$period_column)
+          pp_stop(sprintf('Column %s is not numeric: row %d holds "%s"%s. Correct it under Check or edit data%s.', wrong$column, wrong$row, wrong$value,
+            if (nzchar(place)) sprintf(" (%s)", place) else "",
+            if (length(others)) ", or choose another series" else ""))
+        }
+        pp_stop(paste0("Choose a numeric series to forecast.", if (length(commas)) sprintf(paste(
           " Column %s holds numbers with a decimal comma (such as 10,5); set the CSV decimal mark to",
-          "Comma (,) or Detect automatically."), comma[1]) else ""))
+          "Comma (,) or Detect automatically."), commas[1]) else ""))
       }
       y <- pp_series(rv$data[[input$target]])
       values <- if (is.null(input$period_column) || !nzchar(input$period_column)) NULL else rv$data[[input$period_column]]
@@ -731,6 +756,22 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
     })
     bundle
   })
+}
+
+# The column that holds the demand by its name, or character(). The order of the names decides when there are several.
+pp_demand_names <- c("demand", "talep", "sales", "satış", "satis", "failures", "cars", "value")
+pp_demand_column <- function(data, period_column = NULL) {
+  columns <- setdiff(names(data), period_column)
+  found <- match(pp_demand_names, tolower(trimws(columns)))
+  columns[utils::head(found[!is.na(found)], 1L)]
+}
+
+# The first cell of a text column that is not a number, or NULL.
+pp_wrong_cell <- function(data, name) {
+  values <- trimws(data[[name]])
+  if (!is.character(data[[name]])) return(NULL)
+  wrong <- which(!is.na(values) & nzchar(values) & is.na(suppressWarnings(as.numeric(values))))
+  if (length(wrong)) list(column = name, row = wrong[1L], value = values[wrong[1L]])
 }
 
 # The first value that keeps a mostly numeric column from being a number column, or NULL.
