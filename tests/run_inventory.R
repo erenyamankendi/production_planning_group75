@@ -209,6 +209,40 @@ local({
     fails_with(inv_eoq(1000, 10, 2, 10, -1), "Lead time cannot be negative")
   })
 
+  check("B12 Discounts: the rounded-up choice stays, the cheapest whole quantity is shown beside it", {
+    small <- inv_discount(100, 1, data.frame(min_qty = 1, unit_price = 1), "direct", 100)
+    larger <- inv_discount(10, 11, data.frame(min_qty = 0, unit_price = 10), "direct", 200)
+    near(c(small$q, small$total, small$whole_q), c(2, 250, 1)); near(small$whole_total, 250)
+    near(c(larger$q, larger$total, larger$whole_q, larger$whole_total), c(2, 355, 1, 310))
+    set.seed(12)
+    for (i in 1:60) {
+      D <- sample(5:400, 1); S <- sample(1:40, 1); starts <- c(0, sort(sample(2:60, sample(0:3, 1))))
+      offer <- data.frame(min_qty = starts, unit_price = sort(stats::runif(length(starts), 1, 20), decreasing = TRUE))
+      r <- inv_discount(D, S, offer, "rate", rate_percent = sample(10:300, 1))
+      q <- 1:2000; row <- findInterval(q, pmax(starts, 1))
+      cost <- D * offer$unit_price[row] + D * S / q + r$table$holding[row] * q / 2
+      near(r$whole_total, min(cost)); near(cost[r$whole_q], min(cost)); stopifnot(r$whole_total <= r$total + 1e-9)
+    }
+  })
+
+  check("B11 Newsvendor: a probability sum within the tolerance always reaches the critical ratio", {
+    table <- data.frame(demand = c(50, 100), probability = c(0.5, 0.4999999))
+    r <- inv_newsvendor(10, 1e7, 6, 0, 20, list(type = "discrete", table = table))
+    stopifnot(r$target == 100, r$order == 80, all(is.finite(c(r$expected_over, r$expected_short, r$expected_loss))))
+    fails_with(inv_newsvendor(10, 1e7, 6, 0, 20, list(type = "discrete", table = data.frame(demand = c(50, 100), probability = c(0.5, 0.4)))), "sum")
+  })
+
+  check("B22 Rounding up: noise is removed, large and nearly whole values stay exact", {
+    stopifnot(inv_ceiling(1e9) == 1e9, inv_ceiling(1e12) == 1e12, inv_ceiling(2^52) == 2^52, inv_ceiling(1e9 + 0.01) == 1e9 + 1,
+      inv_ceiling(0) == 0, inv_ceiling(1e-4) == 1, inv_ceiling(0.1 * 3 * 10) == 3, inv_ceiling(100.0000000001) == 100,
+      inv_ceiling(99.9999999999) == 100, inv_ceiling(100.001) == 101, inv_ceiling(99.5) == 100,
+      identical(inv_ceiling(c(1.2, 2, 1e9)), c(2, 3 - 1, 1e9)))
+    table <- data.frame(demand = c(5e8, 1e9), probability = c(0.5, 0.5))
+    r <- inv_newsvendor(10, 20, 6, 0, 0, list(type = "discrete", table = table))
+    stopifnot(r$target == 1e9, r$order == 1e9, r$expected_short == 0)
+    stopifnot(inv_epq(1e9, 2e9, 50, 1, 10)$q %% 1 == 0, inv_discount(1e9, 1e9 / 2, data.frame(min_qty = 1, unit_price = 1), "direct", 1)$q == 1e9)
+  })
+
   cat(sprintf("\nInventory checks: %d passed; %d failed.\n", passed, failed))
   if (failed) quit(status = 1)
 })

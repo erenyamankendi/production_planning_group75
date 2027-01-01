@@ -102,6 +102,7 @@ inventory_ui <- function(id) {
               pp_more("Add another file", shiny::fileInput(ns("nv_file"), NULL, accept = c(".xlsx", ".csv")))),
             shiny::uiOutput(ns("nv_worksheet_ui")),
             shiny::helpText("Use the columns Demand and Probability. Frequencies are converted to probabilities."),
+            shiny::uiOutput(ns("nv_weight_ui")),
             shiny::uiOutput(ns("nv_left_out")),
             show_in("output.has_nv_file === 'yes'", pp_edit_ui(ns, "nv_edit", "Inventory Planning"))),
           show_in("input.nv_table_source === 'table'", facility_table_input(ns("nv_table"), "Discrete demand", discrete_example,
@@ -746,12 +747,12 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       data.frame(Row = t$row, `From quantity` = t$min_qty, `To quantity` = t$max_qty, `Unit price` = t$unit_price,
         h = t$holding, EOQ = t$eoq, Realizable = ifelse(t$realizable, "Yes", "No"), Candidate = t$candidate,
         `Purchase cost` = t$purchase, `Ordering cost` = t$ordering, `Holding cost` = t$holding_cost,
-        `Total annual cost` = t$total, Selected = ifelse(t$best, "Best", ""), check.names = FALSE)
+        `Total annual cost` = t$total, Selected = ifelse(t$best, "Lowest rounded-up", ""), check.names = FALSE)
     })
     output$discount_summary <- shiny::renderUI({
       r <- discount()
       sentence <- if (!failed(r)) sprintf("Order %s units at %s per unit; the total annual cost including purchases is %s%s.",
-        fmt(r$q), fmt(r$price), fmt(r$total, 2), if (nrow(r$table) > 1L) sprintf(", the lowest of the %d price ranges", nrow(r$table)) else "")
+        fmt(r$q), fmt(r$price), fmt(r$total, 2), if (nrow(r$table) > 1L) sprintf(", the lowest among the rounded-up candidates of the %d price ranges", nrow(r$table)) else "")
       s <- single()
       notes <- if (!failed(r)) c(
         if (!failed(s)) sprintf("Prices come from the table, so the unit cost c of the item (%s) is not used on this tab.%s", fmt(s$unit_cost),
@@ -759,10 +760,12 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
             sprintf(" It differs from every price in the table: check that the price breaks belong to %s.",
               if (is.null(s$row)) "this item" else paste("item", s$label)) else ""),
         "A candidate below its range is raised to the range's first quantity; an EOQ above its range is capped at the range's last quantity and is never priced at the lower price.",
+        if (r$whole_total < r$total - 1e-9 * max(1, r$total)) sprintf(paste("The course rule rounds the EOQ up. Among all whole quantities,",
+          "%s units at %s per unit would cost %s, which is %s less per year."), fmt(r$whole_q), fmt(r$whole_price), fmt(r$whole_total, 2), fmt(r$total - r$whole_total, 2)),
         if (r$tie) "Several candidates have the same lowest cost; the smaller order quantity is selected.")
       report(r, sentence, notes)
     })
-    output$discount_table <- DT::renderDT(inv_datatable(discount_table(), list(column = "Selected", value = "Best")), server = FALSE)
+    output$discount_table <- DT::renderDT(inv_datatable(discount_table(), list(column = "Selected", value = "Lowest rounded-up")), server = FALSE)
     pp_chart_server(input, output, session, "discount_plot", "Annual cost curves", function(size) {
       r <- available(discount())
       curves <- inv_discount_curves(r)
@@ -793,11 +796,13 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
     })
     discount_policy <- shiny::reactive({
       r <- available(discount())
-      rbind(inv_policy_row("Selected order quantity", r$q, "units"),
+      rbind(inv_policy_row("Selected order quantity (lowest cost among the rounded-up candidates)", r$q, "units"),
         inv_policy_row("Unit price at that quantity", r$price, "per unit"),
         inv_policy_row("Total annual cost including purchases", r$total, "per year"),
         inv_policy_row("Orders per year (average)", r$demand / r$q, "orders"),
-        inv_policy_row("Time between orders", inv_years_to_unit(r$q / r$demand, display_unit(), W()), inv_unit_name(display_unit())))
+        inv_policy_row("Time between orders", inv_years_to_unit(r$q / r$demand, display_unit(), W()), inv_unit_name(display_unit())),
+        inv_policy_row("Comparison: cheapest whole quantity", r$whole_q, "units"),
+        inv_policy_row("Comparison: total annual cost at that quantity", r$whole_total, "per year"))
     })
 
     # ---- Newsvendor
@@ -813,6 +818,29 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       shiny::reactive(paste(c(nv_source()$datapath, nv_worksheet$sheet(), nv_keep_summary(), "none"), collapse = "|")), reset)
     output$has_nv_file <- shiny::renderText(if (is.data.frame(nv_file_data())) "yes" else "no")
     shiny::outputOptions(output, "has_nv_file", suspendWhenHidden = FALSE)
+    # A file with both probabilities and frequencies: they agree when they match after rounding to two decimals.
+    # The choice carries the file and worksheet, so it is not used for another file.
+    nv_weights <- shiny::reactive({
+      none <- list(conflict = FALSE, chosen = character())
+      raw <- nv_raw()
+      if (!is.data.frame(raw)) return(none)
+      columns <- inv_demand_columns(names(raw))
+      if (length(columns$probability) != 1L || length(columns$frequency) != 1L) return(none)
+      share <- lapply(columns[c("probability", "frequency")], function(name) {
+        values <- suppressWarnings(as.numeric(raw[[name]]))
+        if (anyNA(values) || any(values < 0) || sum(values) <= 0) NULL else values / sum(values)
+      })
+      if (is.null(share$probability) && is.null(share$frequency)) return(none)
+      if (!is.null(share$probability) && !is.null(share$frequency) && all(abs(share$probability - share$frequency) <= 0.0051)) return(none)
+      key <- paste(c(nv_source()$datapath, nv_worksheet$sheet()), collapse = "|")
+      choices <- stats::setNames(paste0(c("probability", "frequency"), "|", key), c(columns$probability, columns$frequency))
+      list(conflict = TRUE, choices = choices, chosen = sub("[|].*", "", intersect(input$nv_weight, choices)))
+    })
+    output$nv_weight_ui <- shiny::renderUI({
+      weights <- nv_weights()
+      if (weights$conflict) shiny::radioButtons(ns("nv_weight"), "The two columns give different distributions. Which one should be used?",
+        weights$choices, selected = shiny::isolate(if (length(weights$chosen)) input$nv_weight else character()), inline = TRUE)
+    })
     nv_file_table <- shiny::reactive({
       shiny::req(nv_source())
       raw <- nv_raw()
@@ -825,14 +853,17 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       p_col <- columns$probability
       f_col <- columns$frequency
       demand <- inv_parse_numbers(raw[[d_col]], "Demand")
-      if (length(p_col)) {
-        probability <- inv_parse_numbers(raw[[p_col]], "Probability")
-      } else if (length(f_col)) {
+      if (!length(c(p_col, f_col))) inv_stop("The demand file needs a Probability (or Frequency) column.")
+      weights <- nv_weights()
+      if (weights$conflict && !length(weights$chosen)) inv_stop("The ", p_col, " and ", f_col,
+        " columns of the file give different distributions. Choose the one to use.")
+      source <- if (length(weights$chosen)) weights$chosen else if (length(p_col)) "probability" else "frequency"
+      probability <- if (source == "probability") inv_parse_numbers(raw[[p_col]], "Probability") else {
         freq <- inv_parse_numbers(raw[[f_col]], "Frequency")
         if (any(is.na(freq)) || any(freq < 0) || sum(freq) <= 0) inv_stop("Frequencies must be non-negative with a positive total.")
-        probability <- freq / sum(freq)
-      } else inv_stop("The demand file needs a Probability (or Frequency) column.")
-      data.frame(demand = demand, probability = probability)
+        freq / sum(freq)
+      }
+      structure(data.frame(demand = demand, probability = probability), source = if (source == "probability") p_col else f_col)
     })
     newsvendor <- shiny::reactive(tryCatch({
       distribution <- if (identical(input$nv_dist, "discrete")) {
@@ -847,7 +878,9 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       } else list(type = "normal", mean = input$nv_mean, sd = input$nv_sd)
       # The penalty is optional, so an empty field counts as zero.
       penalty <- if (length(input$nv_penalty) && !is.na(input$nv_penalty)) input$nv_penalty else 0
-      inv_newsvendor(input$nv_cost, input$nv_price, input$nv_salvage, penalty, input$nv_start, distribution)
+      result <- inv_newsvendor(input$nv_cost, input$nv_price, input$nv_salvage, penalty, input$nv_start, distribution)
+      result$source <- attr(distribution$table, "source")
+      result
     }, error = identity))
     nv_policy <- shiny::reactive({
       r <- available(newsvendor())
@@ -875,6 +908,7 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
           fmt(r$starting), fmt(r$target), fmt(r$critical_ratio))
       }
       notes <- if (!failed(r)) c(
+        if (length(r$source)) sprintf("The distribution comes from the %s column of the file.", r$source),
         if (r$distribution == "discrete") "Discrete demand: Q* is the smallest demand value whose cumulative probability reaches the critical ratio.",
         if (r$distribution == "normal" && r$sd == 0) "With zero standard deviation demand is certain, so the target equals the mean.",
         if (r$stock > r$target) "The starting inventory already exceeds the target; the expected cost uses the actual starting stock.")
@@ -928,7 +962,8 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       epq = list(result = epq, table = function() with_item(epq_policy(), epq()$item, "EPQ"), sheet = "Policy", file = "inventory-policy-epq"),
       discount = list(result = discount, table = function() rbind(
         with_item(discount_policy(), discount()$item, "All-units discount")), sheet = "Policy", file = "inventory-policy-discount"),
-      nv = list(result = newsvendor, table = function() with_item(nv_policy(), "Single-period item", "Newsvendor"), sheet = "Policy", file = "inventory-policy-newsvendor"))
+      nv = list(result = newsvendor, table = function() with_item(nv_policy(), "Single-period item",
+        if (length(newsvendor()$source)) sprintf("Newsvendor (%s column)", newsvendor()$source) else "Newsvendor"), sheet = "Policy", file = "inventory-policy-newsvendor"))
     download_count <- shiny::reactiveVal(0L)
     lapply(names(downloads), function(prefix) {
       spec <- downloads[[prefix]]

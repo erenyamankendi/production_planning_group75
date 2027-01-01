@@ -37,8 +37,13 @@ inv_value <- function(x, label, positive = FALSE, allow_zero = TRUE) {
   x
 }
 
-# Round up to whole units without turning 100.0000000001 (floating-point noise) into 101.
-inv_ceiling <- function(x, tol = 1e-9) ceiling(x - tol * pmax(1, abs(x)))
+# Round up to whole units without turning 100.0000000001 (floating-point noise) into 101. Only a value that
+# differs from a whole number by noise is taken as that number. The allowance follows the precision of a double
+# at this size and stays below one unit, so 1,000,000,000 is not lowered to 999,999,999.
+inv_ceiling <- function(x) {
+  noise <- pmin(0.25, pmax(pmin(1e-9 * pmax(1, abs(x)), 1e-6), 8 * .Machine$double.eps * abs(x)))
+  ifelse(abs(x - round(x)) <= noise, round(x), ceiling(x))
+}
 
 # Holding cost per unit per year: entered directly (h) or as interest rate I (%) times unit cost c.
 inv_holding <- function(mode, h = NA, rate_percent = NA, unit_cost = NA) {
@@ -257,7 +262,14 @@ inv_discount <- function(demand, order_cost, breaks, holding_mode, holding = NA,
     eoq = eoq, realizable = realizable, candidate = candidate, status = status,
     purchase = purchase, ordering = ordering, holding_cost = holding_cost, total = total,
     best = seq_along(price) == best, stringsAsFactors = FALSE)
-  list(method = "discount", demand = D, order_cost = S, table = table, best = best,
+  # Comparison only: the cheapest whole quantity. The cost is convex, so in every price range it is one of the two
+  # whole neighbours of the EOQ, moved into the range.
+  whole <- cbind(pmin(pmax(floor(eoq), lower), upper), pmin(pmax(ceiling(eoq), lower), upper))
+  whole_total <- purchase + D * S / whole + h * whole / 2
+  exact <- which(whole_total <= min(whole_total) + tol, arr.ind = TRUE)
+  exact <- exact[which.min(whole[exact]), ]
+  list(method = "discount", whole_q = whole[exact[1L], exact[2L]], whole_price = price[exact[1L]],
+       whole_total = whole_total[exact[1L], exact[2L]], demand = D, order_cost = S, table = table, best = best,
        q = candidate[best], price = price[best], total = total[best],
        tie = length(which(total <= min(total) + tol)) > 1)
 }
@@ -288,8 +300,10 @@ inv_newsvendor_table <- function(demand, probability) {
   if (any(demand < 0)) inv_stop("Discrete demand: demand cannot be negative (row ", which(demand < 0)[1], ").")
   if (any(probability < 0)) inv_stop("Discrete demand: probabilities cannot be negative (row ", which(probability < 0)[1], ").")
   if (abs(sum(probability) - 1) > 1e-6) inv_stop(sprintf("Discrete demand: probabilities must sum to 1 (current sum %s).", inv_fmt(sum(probability))))
-  merged <- tapply(probability, demand, sum)
-  data.frame(demand = as.numeric(names(merged)), probability = as.numeric(merged))
+  # A sum within the tolerance is scaled to exactly 1, so the cumulative probability always reaches the critical ratio.
+  probability <- probability / sum(probability)
+  values <- sort(unique(demand))
+  data.frame(demand = values, probability = vapply(values, function(value) sum(probability[demand == value]), numeric(1)))
 }
 
 inv_newsvendor <- function(unit_cost, price, salvage, penalty = 0, starting = 0, distribution) {
@@ -319,6 +333,7 @@ inv_newsvendor <- function(unit_cost, price, salvage, penalty = 0, starting = 0,
   } else if (identical(distribution$type, "discrete")) {
     table <- inv_newsvendor_table(distribution$table$demand, distribution$table$probability)
     table$cumulative <- cumsum(table$probability)
+    table$cumulative[nrow(table)] <- 1
     pick <- which(table$cumulative >= cr - 1e-9)[1]
     q_star <- table$demand[pick]
     target <- inv_ceiling(q_star)

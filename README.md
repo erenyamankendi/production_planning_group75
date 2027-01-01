@@ -236,8 +236,8 @@ policy. Invalid inputs remove the result and its downloads until corrected.
 | ABC analysis | Annual $ volume, sorted items, cumulative %, classes A/B/C with editable limits (default 80% and 95%), Pareto chart, CSV/Excel download. |
 | EOQ and reorder point | Q*, orders per year, time between orders, ordering/holding/total cost, R = lambda x tau on the inventory position, orders already on the way when the lead time exceeds the cycle, inventory plot, policy table for every uploaded item. |
 | Production lot size (EPQ) | Lot size, uptime, downtime, maximum inventory, annual cost and inventory plot. P <= lambda is rejected. |
-| All-units quantity discount | Editable price breaks (any number of rows, increasing order checked), EOQ per price, realizability, candidate, annual cost including purchases, best order quantity and the cost curves of all prices. |
-| Newsvendor (single period) | c_o, c_u (with an optional lost-customer penalty), critical ratio, Q* for normal or discrete demand (entered or uploaded), units to order given the starting inventory, expected mismatch cost. |
+| All-units quantity discount | Editable price breaks (any number of rows, increasing order checked), EOQ per price, realizability, candidate, annual cost including purchases and the cost curves of all prices. The selected quantity is the lowest cost among the rounded-up candidates (course rule); the cheapest whole quantity is shown beside it when it costs less. |
+| Newsvendor (single period) | c_o, c_u (with an optional lost-customer penalty), critical ratio, Q* for normal or discrete demand (entered or uploaded with a Demand column and a Probability, Frequency or Count column; when two of them disagree the user picks one), units to order given the starting inventory, expected mismatch cost. |
 
 Run `Rscript --vanilla tests/run_inventory.R` for the numerical references
 (checked against brute-force search, numerical integration and an event

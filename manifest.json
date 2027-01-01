@@ -2606,10 +2606,10 @@
       "checksum": "9a076ce0570e97c6aa805a00bc07d48d"
     },
     "R/inventory.R": {
-      "checksum": "5428ce9f40f62809f2f48d3f8e5f88f2"
+      "checksum": "f0f56ecced1ef2a2758dcd672889d96f"
     },
     "R/inventory_core.R": {
-      "checksum": "2b577d84c3b42f33159232f2119f87f1"
+      "checksum": "f0b52391ac79e1ca96be1aecb129ad62"
     },
     "R/inventory_guide.R": {
       "checksum": "17818958bceb8b0f8b5b1107db68dd76"
@@ -2636,7 +2636,7 @@
       "checksum": "b3dc7ef3847deb172ec15eaabccb1043"
     },
     "README.md": {
-      "checksum": "da56acb68cc8fc92daa55183d93334b5"
+      "checksum": "0a57d5a2348de54c5a32138d512ccb2f"
     },
     "app.R": {
       "checksum": "4c51324bbf2e1677ad116d23366f09d9"
