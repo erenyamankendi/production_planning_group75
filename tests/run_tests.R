@@ -764,6 +764,16 @@ local({
     stopifnot(any(grepl("not invertible", edge$warnings)))
   })
 
+  check("Damaged and header-only files get a plain message", {
+    message_of <- function(expr) tryCatch({ expr; "" }, error = conditionMessage)
+    damaged <- tempfile(fileext = ".xlsx"); writeLines("not a workbook", damaged)
+    text <- message_of(pp_read_dataset(damaged, "damaged.xlsx"))
+    stopifnot(grepl("could not be opened", text), !grepl(basename(damaged), text, fixed = TRUE))
+    headers <- tempfile(fileext = ".csv"); writeLines("Period,Demand", headers)
+    stopifnot(grepl("no data rows", message_of(pp_read_dataset(headers, "headers.csv"))))
+    unlink(c(damaged, headers))
+  })
+
   cat(sprintf("\nMethod checks: %d passed; %d failed.\n",passed,length(failures)))
   if (length(failures)) stop(paste(failures,collapse="\n"),call.=FALSE)
 })

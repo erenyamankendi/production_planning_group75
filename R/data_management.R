@@ -56,6 +56,10 @@ pp_simplify_cells <- function(cells) {
 }
 
 pp_read_excel_table <- function(path, sheet) {
+  # The reader's own message names a temporary file on the server, so a damaged file gets a plain one.
+  if (inherits(tryCatch(readxl::excel_sheets(path), error = identity), "error")) {
+    pp_stop("This Excel file could not be opened. Open it in Excel, save it again as .xlsx and upload it.")
+  }
   raw <- readxl::read_excel(path, sheet = sheet, col_names = FALSE, col_types = "list",
                             range = readxl::cell_limits(c(1L, 1L), c(NA_integer_, NA_integer_)),
                             .name_repair = "minimal")
@@ -188,6 +192,7 @@ pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", de
   if (anyNA(names(data)) || any(!nzchar(trimws(names(data)))) || anyDuplicated(names(data))) {
     pp_stop("Column names must be non-empty and unique. Correct the file headers.")
   }
+  if (!nrow(data)) pp_stop("The file has column names but no data rows.")
   numeric_columns <- vapply(data, function(x) is.numeric(x) && !inherits(x, c("Date", "POSIXt")) && any(is.finite(x)), logical(1))
   # A column of numbers with a few wrong cells is let in, so the module can name the cell to correct.
   if (!any(numeric_columns) && is.null(pp_wrong_number(data))) {

@@ -2540,7 +2540,7 @@
       "checksum": "c427ddb632e6c86a4fe9886b6d5ae837"
     },
     "R/aggregate_rounding.R": {
-      "checksum": "3ebb1fe231b99d204ae05ad041b2fb91"
+      "checksum": "38d039d95f309b59c825095925310429"
     },
     "R/aggregate_transport.R": {
       "checksum": "f20ede4a96a214ca0a725cf1b6b0bae5"
@@ -2561,7 +2561,7 @@
       "checksum": "9fb2e2508c092e65d4373818fdf31f66"
     },
     "R/data_management.R": {
-      "checksum": "82b1efce0c9264d174d148adb8cf0b73"
+      "checksum": "de7cd323dd8b640b339df5625aa2d134"
     },
     "R/editable_tables.R": {
       "checksum": "4f969a3d19a2a4fd7d6a7428797ca414"

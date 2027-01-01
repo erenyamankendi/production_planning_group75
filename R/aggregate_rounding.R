@@ -28,7 +28,8 @@ ap_round_plan <- function(request, plan) {
   checked <- tryCatch(solve(settings), error = identity)
   if (!inherits(checked, "error")) {
     return(list(plan = checked, status = "feasible", message = paste("The rounded workforce plan meets the selected settings.",
-      if (heuristic && !identical(method, "level")) "Each level is rounded up in period order, and stock left by rounding lowers the next requirement.")))
+      if (heuristic && !identical(method, "level")) "Each level is rounded up in period order, and stock left by rounding lowers the next requirement.",
+      if (identical(method, "lp")) "Each level of the linear programming plan is rounded up, so another whole-worker plan can cost less. Compare plans ranks them.")))
   }
   if (identical(settings$ending_mode, "exact")) {
     minimum <- settings
