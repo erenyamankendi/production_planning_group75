@@ -81,4 +81,40 @@ local({
   fit <- pp_moving_average(c(10, 20, 30, 50), n = 3)
   stopifnot(identical(fit$errors[4], -30), identical(fit$metrics$mad, 30)) # F4 - D4 = 20 - 50
   cat("PASS errors are forecast minus actual, as in the course\n")
+
+  # Workbooks of the Excel test of January 2027. Each block starts with the finding it covers.
+  excel_test <- function(name) file.path(app, "tests", "fixtures", "excel_findings", paste0(name, ".xlsx"))
+  # B13: a file that its section can read is not called unusable. A text template still is.
+  offset <- file.path(app, "tests", "fixtures", "excel_header_offset.xlsx")
+  stopifnot(identical(guess(excel_test("rel")), "facility_layout"), identical(pp_library_problem(excel_test("rel"), "rel.xlsx"), ""),
+            identical(guess(excel_test("itemsText")), "inventory"), identical(pp_library_problem(excel_test("itemsText"), "itemsText.xlsx"), ""),
+            inherits(pp_library_read(offset, "offset.xlsx", "TextOnly"), "error"),
+            inherits(tryCatch(pp_read_dataset(excel_test("rel"), "rel.xlsx", "Relationships"), error = identity), "error"))
+  letters_found <- facility_read_file(excel_test("rel"), "rel.xlsx", facility_layout_tables)$relations
+  stopifnot(identical(fl_corelap(fl_relations(facility_read_table(letters_found, "Chart"))$letters)$order, c("B", "C", "A")))
+  item_file <- inv_read_items(excel_test("itemsText"), "itemsText.xlsx", "Data")
+  top <- inv_abc(item_file$Item_code, as.numeric(item_file$Demand), as.numeric(item_file$Unit_cost))$table
+  stopifnot(top$item[1] == "B", abs(top$share_percent[1] - 120 / 170 * 100) < 1e-9)
+  cat("PASS B13 relationship charts and item lists with text numbers are accepted in the file list\n")
+
+  # B20: Forecasting opens the worksheet with the series, and a choice stays with its own file.
+  two <- excel_test("two")
+  other <- file.path(folder, "other.xlsx") # the same worksheet names, with the data on the first one
+  writexl::write_xlsx(list(Notes = data.frame(Period = 1:3, Demand = c(1, 2, 3)), Data = data.frame(Period = 1:4, Demand = 5:8)), other)
+  testServer(server, {
+    session$setInputs(`data-target` = "Demand", `data-period_column` = "Period", `data-time_unit` = "period", files = upload(c(two, other)))
+    session$flushReact()
+    stopifnot(identical(library$active()$forecasting, "f1"), length(dataset()$y) == 8L, pp_moving_average(dataset()$y, n = 3)$forecast == 70)
+    session$setInputs(`data-sheet` = "Data")
+    library$activate("forecasting", "f2"); session$flushReact()
+    stopifnot(length(dataset()$y) == 3L) # its own first worksheet, not the Data worksheet chosen for the other file
+    session$setInputs(`data-sheet` = "Notes"); session$setInputs(`data-sheet` = "Data")
+    session$setInputs(`data-table_cell_edit` = list(row = 1L, col = 1L, value = "50"))
+    stopifnot(identical(dataset()$y, c(50, 6, 7, 8)))
+    library$activate("forecasting", "f1"); session$flushReact()
+    stopifnot(length(dataset()$y) == 8L, dataset()$y[1] == 10)
+    library$activate("forecasting", "f2"); session$flushReact()
+    stopifnot(identical(dataset()$y, c(50, 6, 7, 8)))
+  })
+  cat("PASS B20 the worksheet with the series opens first and choices stay with their file\n")
 })

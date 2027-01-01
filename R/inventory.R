@@ -100,6 +100,7 @@ inventory_ui <- function(id) {
             shiny::div(class = "pp-source-bar pp-flat",
               shiny::selectInput(ns("nv_library_file"), "Demand and probability file", c("No file selected" = ""), selectize = FALSE),
               pp_more("Add another file", shiny::fileInput(ns("nv_file"), NULL, accept = c(".xlsx", ".csv")))),
+            shiny::uiOutput(ns("nv_worksheet_ui")),
             shiny::helpText("Use the columns Demand and Probability. Frequencies are converted to probabilities."),
             shiny::uiOutput(ns("nv_left_out")),
             show_in("output.has_nv_file === 'yes'", pp_edit_ui(ns, "nv_edit", "Inventory Planning"))),
@@ -161,6 +162,24 @@ inv_header_names <- list(
   holding = c("holdingcost", "carryingcost", "stoktutmamaliyeti", "eldebulundurmamaliyeti"),
   production = c("productionrate", "prodrate", "production", "uretimhizi"),
   lead_time = c("leadtime", "lead", "teminsuresi", "tedariksuresi"))
+
+# Columns of a demand distribution, used by the file list and by Newsvendor. Whole names come first and parts of
+# names (Demand in units, Order frequency) only when no whole name fits. exact: whole names were enough. likely: parts of names fit and there is no period column.
+inv_demand_columns <- function(headers) {
+  key <- ap_header_key(headers)
+  whole <- list(demand = c("demand", "talep"), probability = c("probability", "prob", "olasilik"),
+    frequency = c("frequency", "freq", "frekans", "count"))
+  parts <- c(demand = "demand|talep", probability = "prob|olasilik", frequency = "freq|frekans|count")
+  exact <- lapply(whole, function(names) headers[key %in% names])
+  found <- lapply(names(whole), function(field) if (length(exact[[field]])) exact[[field]] else headers[grepl(parts[[field]], key)])
+  names(found) <- names(whole)
+  # Next to a period column, Count or Customer count is a second series, not a distribution.
+  series <- any(key %in% ap_header_key(pp_period_names))
+  named <- length(exact$demand) > 0L && length(c(exact$probability, exact$frequency)) > 0L
+  complete <- length(found$demand) > 0L && length(c(found$probability, found$frequency)) > 0L
+  c(found, exact = named && !(series && !length(exact$probability) && identical(ap_header_key(exact$frequency), "count")),
+    likely = complete && !series)
+}
 
 # The file column for every field. Whole names come first for all fields, and only then parts of names, so
 # Production_rate is never taken as a product code. The attribute "unclear" lists fields with several matches.
@@ -356,32 +375,19 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
     })
 
     # ---- uploaded item list
-    worksheets <- shiny::reactive({
-      shiny::req(source_file())
-      if (tolower(tools::file_ext(source_file()$name)) != "xlsx") return(character())
-      tryCatch(readxl::excel_sheets(source_file()$datapath), error = function(e) character())
-    })
-    default_sheet <- shiny::reactive(pp_pick_sheet(source_file()$datapath, source_file()$name, worksheets(), "inventory"))
-    output$worksheet_ui <- shiny::renderUI({
-      sheets <- worksheets()
-      if (length(sheets) > 1L) shiny::selectInput(ns("worksheet"), "Excel worksheet", sheets, default_sheet())
-    })
+    worksheet <- pp_sheet_server(input, session, source_file, "inventory", "worksheet")
+    output$worksheet_ui <- shiny::renderUI(worksheet$ui())
     file_items <- shiny::reactive({
       shiny::req(source_file())
       tryCatch({
-        sheets <- worksheets()
-        sheet <- NULL
-        if (tolower(tools::file_ext(source_file()$name)) == "xlsx") {
-          if (!length(sheets)) inv_stop("The Excel worksheets could not be read.")
-          sheet <- if (!is.null(input$worksheet) && input$worksheet %in% sheets) input$worksheet else default_sheet()
-        }
-        inv_read_items(source_file()$datapath, source_file()$name, sheet, keep_summary())
+        if (tolower(tools::file_ext(source_file()$name)) == "xlsx" && !length(worksheet$sheets())) inv_stop("The Excel worksheets could not be read.")
+        inv_read_items(source_file()$datapath, source_file()$name, worksheet$sheet(), keep_summary())
       }, error = identity)
     })
     keep_summary <- pp_left_out_server(input, output, session,
-      shiny::reactive(paste(c(source_file()$datapath, input$worksheet), collapse = "|")), function() file_items())
+      shiny::reactive(paste(c(source_file()$datapath, worksheet$sheet()), collapse = "|")), function() file_items())
     raw_items <- pp_edit_server(input, output, session, "edit", file_items,
-      shiny::reactive(paste(c(source_file()$datapath, input$worksheet, keep_summary(), "none"), collapse = "|")), reset)
+      shiny::reactive(paste(c(source_file()$datapath, worksheet$sheet(), keep_summary(), "none"), collapse = "|")), reset)
     shiny::observeEvent(source_file(), {
       shiny::updateRadioButtons(session, "abc_source", selected = "file")
       shiny::updateRadioButtons(session, "item_source", selected = "file")
@@ -797,28 +803,31 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
     # ---- Newsvendor
     nv_file_data <- shiny::reactive({
       if (is.null(nv_source())) return(NULL)
-      tryCatch(inv_read_items(nv_source()$datapath, nv_source()$name,
-        if (tolower(tools::file_ext(nv_source()$name)) == "xlsx") readxl::excel_sheets(nv_source()$datapath)[1] else NULL, nv_keep_summary()), error = identity)
+      tryCatch(inv_read_items(nv_source()$datapath, nv_source()$name, nv_worksheet$sheet(), nv_keep_summary()), error = identity)
     })
-    nv_keep_summary <- pp_left_out_server(input, output, session, shiny::reactive(paste(nv_source()$datapath)),
+    nv_worksheet <- pp_sheet_server(input, session, nv_source, "newsvendor", "nv_worksheet")
+    output$nv_worksheet_ui <- shiny::renderUI(nv_worksheet$ui())
+    nv_keep_summary <- pp_left_out_server(input, output, session, shiny::reactive(paste(c(nv_source()$datapath, nv_worksheet$sheet()), collapse = "|")),
       function() nv_file_data(), id = "nv_left_out")
     nv_raw <- pp_edit_server(input, output, session, "nv_edit", nv_file_data,
-      shiny::reactive(paste(c(nv_source()$datapath, nv_keep_summary(), "none"), collapse = "|")), reset)
+      shiny::reactive(paste(c(nv_source()$datapath, nv_worksheet$sheet(), nv_keep_summary(), "none"), collapse = "|")), reset)
     output$has_nv_file <- shiny::renderText(if (is.data.frame(nv_file_data())) "yes" else "no")
     shiny::outputOptions(output, "has_nv_file", suspendWhenHidden = FALSE)
     nv_file_table <- shiny::reactive({
       shiny::req(nv_source())
       raw <- nv_raw()
       if (failed(raw)) stop(raw)
-      key <- tolower(names(raw))
-      d_col <- which(grepl("demand", key))[1]
-      p_col <- which(grepl("prob", key))[1]
-      f_col <- which(grepl("freq|count", key))[1]
-      if (is.na(d_col)) inv_stop("The demand file needs a Demand column.")
+      columns <- inv_demand_columns(names(raw))
+      for (field in c("demand", "probability", "frequency")) if (length(columns[[field]]) > 1L) inv_stop(
+        "The demand file has several ", field, " columns (", paste(columns[[field]], collapse = ", "), "). Keep one of them.")
+      if (!length(columns$demand)) inv_stop("The demand file needs a Demand column (found: ", paste(utils::head(names(raw), 5L), collapse = ", "), ").")
+      d_col <- columns$demand
+      p_col <- columns$probability
+      f_col <- columns$frequency
       demand <- inv_parse_numbers(raw[[d_col]], "Demand")
-      if (!is.na(p_col)) {
+      if (length(p_col)) {
         probability <- inv_parse_numbers(raw[[p_col]], "Probability")
-      } else if (!is.na(f_col)) {
+      } else if (length(f_col)) {
         freq <- inv_parse_numbers(raw[[f_col]], "Frequency")
         if (any(is.na(freq)) || any(freq < 0) || sum(freq) <= 0) inv_stop("Frequencies must be non-negative with a positive total.")
         probability <- freq / sum(freq)

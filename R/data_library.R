@@ -7,33 +7,77 @@ pp_library_uses <- c(forecasting = "Forecasting", aggregate = "Aggregate Plannin
 # Suggest a section from the column names. The user can change the suggestion.
 pp_guess_use <- function(data) {
   if (!is.data.frame(data) || !ncol(data)) return("none")
-  keys <- ap_header_key(names(data))
-  has <- function(...) any(keys %in% c(...))
-  if (has("demand", "talep") && has("probability", "prob", "frequency", "olasilik", "frekans")) return("newsvendor")
+  columns <- inv_demand_columns(names(data))
+  if (columns$exact) return("newsvendor")
   item <- inv_guess_columns(names(data))
   if (nzchar(item[["code"]]) && nzchar(item[["unit_cost"]])) return("inventory")
   if (all(nzchar(ap_guess_columns(data)[c("demand", "days")]))) return("aggregate")
   facility <- facility_section_of(facility_guess_table(data))
   if (nzchar(facility)) return(facility)
+  if (columns$likely) return("newsvendor")
   "forecasting"
 }
 
-# The first worksheet that holds data of this section, or the first one when none does.
+# Reads a worksheet the way its section will. A relationship chart holds letters only and an item list can hold
+# its numbers as text, so these are read as text when the reader for numbers refuses them. Otherwise an error.
+pp_library_read <- function(path, name, sheet = NULL) {
+  data <- tryCatch(pp_read_dataset(path, name, sheet = sheet), error = identity)
+  if (!inherits(data, "error")) return(data)
+  text <- tryCatch(inv_read_items(path, name, sheet), error = function(e) NULL)
+  if (!is.data.frame(text)) return(data)
+  use <- pp_guess_use(text)
+  item <- inv_guess_columns(names(text))
+  readable <- identical(facility_guess_table(text), "relations") ||
+    (use == "inventory" && nzchar(item$demand) && any(grepl("[0-9]", text[[item$demand]])))
+  if (readable) text else data
+}
+
+pp_file_sheets <- function(path, name) {
+  if (tolower(tools::file_ext(name)) != "xlsx") return(character())
+  tryCatch(readxl::excel_sheets(path), error = function(e) character())
+}
+
+# The first worksheet that holds data of this section, else the first one that can be read, else the first one.
 pp_pick_sheet <- function(path, name, sheets, use) {
+  readable <- NULL
   if (length(sheets) > 1L) for (sheet in sheets) {
-    data <- tryCatch(pp_read_dataset(path, name, sheet = sheet), error = function(e) NULL)
+    data <- pp_library_read(path, name, sheet)
+    if (inherits(data, "error")) next
     if (identical(pp_guess_use(data), use)) return(sheet)
+    if (is.null(readable)) readable <- sheet
   }
-  sheets[1L]
+  if (is.null(readable)) sheets[1L] else readable
+}
+
+# The worksheets of a section's file and the one in use: the user's choice for this file, or the suggested one.
+# Choices are kept per file, so a worksheet of the same name in another file is not taken as a choice.
+pp_sheet_server <- function(input, session, source_file, use, id) {
+  chosen <- shiny::reactiveVal(list())
+  sheets <- shiny::reactive(if (is.null(source_file())) character() else pp_file_sheets(source_file()$datapath, source_file()$name))
+  suggested <- shiny::reactive(if (length(sheets())) pp_pick_sheet(source_file()$datapath, source_file()$name, sheets(), use))
+  sheet <- shiny::reactive({
+    choice <- if (!is.null(source_file())) chosen()[[source_file()$datapath]]
+    if (length(choice) && choice %in% sheets()) choice else suggested()
+  })
+  shiny::observeEvent(input[[id]], {
+    if (!input[[id]] %in% sheets()) return()
+    current <- chosen()
+    current[[source_file()$datapath]] <- input[[id]]
+    chosen(current)
+  }, priority = 30)
+  list(sheets = sheets, sheet = sheet, ui = function(always = FALSE) {
+    if (length(sheets()) > if (always) 0L else 1L)
+      shiny::selectInput(session$ns(id), "Excel worksheet", sheets(), shiny::isolate(sheet()))
+  })
 }
 
 # Why no worksheet of the file can be read, or an empty text.
 pp_library_problem <- function(path, name) {
-  sheets <- if (tolower(tools::file_ext(name)) == "xlsx") tryCatch(readxl::excel_sheets(path), error = function(e) NULL) else NA_character_
-  if (is.null(sheets)) return("This Excel file could not be opened.")
+  sheets <- if (tolower(tools::file_ext(name)) == "xlsx") pp_file_sheets(path, name) else NA_character_
+  if (!length(sheets)) return("This Excel file could not be opened.")
   problem <- ""
   for (sheet in sheets) {
-    data <- tryCatch(pp_read_dataset(path, name, sheet = if (is.na(sheet)) NULL else sheet), error = identity)
+    data <- pp_library_read(path, name, if (is.na(sheet)) NULL else sheet)
     if (is.data.frame(data) && nrow(data) && ncol(data)) return("")
     if (!nzchar(problem)) problem <- if (inherits(data, "error")) conditionMessage(data) else "The file has no data rows."
   }
@@ -41,15 +85,12 @@ pp_library_problem <- function(path, name) {
 }
 
 pp_library_inspect <- function(path, name) {
-  tryCatch({
-    sheets <- if (tolower(tools::file_ext(name)) == "xlsx") readxl::excel_sheets(path) else NA_character_
-    for (sheet in sheets) {
-      data <- tryCatch(pp_read_dataset(path, name, sheet = if (is.na(sheet)) NULL else sheet), error = function(e) NULL)
-      use <- pp_guess_use(data)
-      if (use != "none") return(use)
-    }
-    "none"
-  }, error = function(e) "none")
+  sheets <- if (tolower(tools::file_ext(name)) == "xlsx") pp_file_sheets(path, name) else NA_character_
+  for (sheet in sheets) {
+    use <- tryCatch(pp_guess_use(pp_library_read(path, name, if (is.na(sheet)) NULL else sheet)), error = function(e) "none")
+    if (use != "none") return(use)
+  }
+  "none"
 }
 
 pp_library_create <- function() {

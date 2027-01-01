@@ -92,4 +92,26 @@ local({
     }
   }
   cat("PASS B06 downloaded facility tables keep names such as 001 and can be uploaded again\n")
+  # B14: a cost table of the other section is refused with the reason and the values on the page stay.
+  site <- facility_read_file(excel_test("costs2"), "costs2.xlsx", facility_layout_tables)
+  machine <- facility_read_file(excel_test("costs"), "costs.xlsx", facility_location_tables)
+  stopifnot(!length(names(site)), grepl("Site costs: this table belongs to Facility Location", attr(site, "rejected")),
+            !length(names(machine)), grepl("Assignment costs: this table belongs to Facility Layout", attr(machine, "rejected")),
+            identical(names(facility_read_file(excel_test("costs2"), "costs2.xlsx", facility_location_tables)), "costs"),
+            identical(names(facility_read_file(excel_test("costs"), "costs.xlsx", facility_layout_tables)), "costs"))
+  # The general name Costs fits both sections, so the columns decide. Valid tables of the same file are still read.
+  mixed <- tempfile(fileext = ".xlsx")
+  writexl::write_xlsx(list(Costs = data.frame(Site = c("S1", "S2"), Fixed = 1:2, Variable = 3:4),
+    Trips = data.frame(Department = c("A", "B"), A = c(0, 4), B = c(3, 0)), Distances = data.frame(Name = c("A", "B"), X = 1:2, Y = 1:2)), mixed)
+  layout_part <- facility_read_file(mixed, "mixed.xlsx", facility_layout_tables)
+  location_part <- facility_read_file(mixed, "mixed.xlsx", facility_location_tables)
+  stopifnot(identical(names(layout_part), "trips"), length(attr(layout_part, "rejected")) == 2L, "costs" %in% names(location_part))
+  for (case in list(list(facility_layout_server, "costs2", "Facility Location"), list(facility_location_server, "costs", "Facility Layout"))) {
+    testServer(case[[1L]], {
+      session$setInputs(file = upload(excel_test(case[[2L]])))
+      stopifnot(grepl("Not loaded, so the values on the page stay", output$file_status$html), grepl(case[[3L]], output$file_status$html))
+    })
+  }
+  stopifnot(identical(names(facility_read_file(excel_test("layoutNum"), "layoutNum.xlsx", facility_layout_tables)), "trips"))
+  cat("PASS B14 cost tables of the other facility section are refused and valid worksheets are still read\n")
 })

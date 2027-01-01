@@ -241,33 +241,23 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
     })
     output$is_csv <- shiny::renderText(if (is.null(source_file()) || is_excel()) "no" else "yes")
     shiny::outputOptions(output, "is_csv", suspendWhenHidden = FALSE)
-    worksheets <- shiny::reactive({
-      if (!is_excel()) return(character())
-      tryCatch(readxl::excel_sheets(source_file()$datapath), error = function(e) character())
-    })
-    output$worksheet_ui <- shiny::renderUI({
-      sheets <- worksheets()
-      if (length(sheets)) shiny::selectInput(session$ns("worksheet"), "Excel worksheet", sheets, default_sheet())
-    })
-    default_sheet <- shiny::reactive(pp_pick_sheet(source_file()$datapath, source_file()$name, worksheets(), "aggregate"))
+    worksheet <- pp_sheet_server(input, session, source_file, "aggregate", "worksheet")
+    output$worksheet_ui <- shiny::renderUI(worksheet$ui(always = TRUE))
     file_data <- shiny::reactive({
       file <- source_file()
       if (is.null(file)) return(NULL)
       tryCatch({
         if (is_excel()) {
-          sheets <- worksheets()
-          if (!length(sheets)) pp_stop("The Excel worksheets could not be read.")
-          sheet <- input$worksheet
-          if (is.null(sheet) || !sheet %in% sheets) sheet <- default_sheet()
-          pp_read_dataset(file$datapath, file$name, sheet = sheet, keep_summary = keep_summary())
+          if (!length(worksheet$sheets())) pp_stop("The Excel worksheets could not be read.")
+          pp_read_dataset(file$datapath, file$name, sheet = worksheet$sheet(), keep_summary = keep_summary())
         } else {
           pp_read_dataset(file$datapath, file$name, separator = input$separator, decimal = input$decimal, keep_summary = keep_summary())
         }
       }, error = identity)
     })
     keep_summary <- pp_left_out_server(input, output, session,
-      shiny::reactive(paste(c(source_file()$datapath, input$worksheet), collapse = "|")), function() file_data())
-    file_key <- shiny::reactive(paste(c(source_file()$datapath, input$worksheet, input$separator, input$decimal, keep_summary(), "none"), collapse = "|"))
+      shiny::reactive(paste(c(source_file()$datapath, worksheet$sheet()), collapse = "|")), function() file_data())
+    file_key <- shiny::reactive(paste(c(source_file()$datapath, worksheet$sheet(), input$separator, input$decimal, keep_summary(), "none"), collapse = "|"))
     imported <- pp_edit_server(input, output, session, "edit", file_data, file_key, reset)
     output$has_data <- shiny::renderText(if (is.data.frame(file_data())) "yes" else "no")
     shiny::outputOptions(output, "has_data", suspendWhenHidden = FALSE)

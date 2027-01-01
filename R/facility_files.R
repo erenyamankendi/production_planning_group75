@@ -42,29 +42,61 @@ facility_table_text <- function(data) {
   quote = TRUE, qmethod = "double", na = "")), collapse = "\n")
 }
 
-# Reads every worksheet and returns the text of each table that could be recognized.
+# Why a table with this worksheet name or shape cannot fill the table `id`, or an empty text.
+# guess comes from the columns; "" means that the columns fit no table for certain.
+facility_table_conflict <- function(id, guess, data, tables) {
+  title <- tables[[id]]$sheet
+  keys <- tolower(trimws(names(data)))
+  site_costs <- any(startsWith(keys, "fixed")) && any(startsWith(keys, "variable"))
+  if (id == "costs") {
+    if (title == "Site costs") return(if (site_costs) "" else "Site costs need the columns Site, Fixed and Variable. Assignment costs belong to Facility Layout.")
+    return(if (site_costs) "Fixed and variable costs of sites belong to Facility Location, not to Assignment costs." else
+      if (guess %in% c("", "machine_costs", "trips")) "" else sprintf("The columns do not fit %s.", title))
+  }
+  coordinates <- c("centroids", "points", "candidates")
+  fits <- switch(id, trips = , distances = "trips", centroids = , points = , candidates = coordinates, factors = "factors", relations = "relations")
+  if (guess %in% c("", fits)) "" else sprintf("The columns do not fit %s.", title)
+}
+
+# Reads every worksheet and returns the text of each table that could be recognized. The worksheet name and the
+# columns have to agree. Tables that do not belong here are listed in the attribute "rejected" with the reason.
 facility_read_file <- function(path, name, tables) {
   excel <- tolower(tools::file_ext(name)) == "xlsx"
   sheets <- if (excel) readxl::excel_sheets(path) else tools::file_path_sans_ext(basename(name))
   found <- list()
+  rejected <- left_out <- character()
+  own <- if ("trips" %in% names(tables)) "facility_layout" else "facility_location"
   for (sheet in sheets) {
     # A relationship chart holds letters only, so it is read as text when the reader for numbers refuses it.
     data <- tryCatch(pp_read_dataset(path, name, sheet = if (excel) sheet, text_numbers = FALSE), error = function(e)
       tryCatch(inv_read_items(path, name, if (excel) sheet), error = function(e) NULL))
     if (!is.data.frame(data) || !nrow(data)) next
     key <- gsub("[^a-z]", "", tolower(sheet))
+    guess <- facility_guess_table(data)
     id <- names(Filter(function(table) if (excel) key %in% table$names else any(startsWith(key, table$names)), tables))[1L]
     if (is.na(id)) {
-      id <- sub("^(site|machine)_costs$", "costs", facility_guess_table(data))
+      if (nzchar(facility_section_of(guess)) && facility_section_of(guess) != own) {
+        rejected <- c(rejected, sprintf("%s: this table belongs to %s.", sheet, pp_library_uses[[facility_section_of(guess)]]))
+        next
+      }
+      id <- sub("^(site|machine)_costs$", "costs", guess)
       if (identical(id, "trips") && !is.null(found$trips)) id <- "distances"
+    }
+    if (id %in% names(tables)) {
+      conflict <- facility_table_conflict(id, guess, data, tables)
+      if (nzchar(conflict)) { rejected <- c(rejected, sprintf("%s: %s", sheet, conflict)); next }
     }
     if (!id %in% names(tables) || !is.null(found[[id]])) next
     if (!tolower(names(data)[1L]) %in% tolower(tables[[id]]$first)) names(data)[1L] <- tables[[id]]$first
     if (id == "costs" && identical(tables$costs$first, "Site")) {
       names(data) <- sub("^fixed.*", "Fixed", sub("^variable.*", "Variable", names(data), ignore.case = TRUE), ignore.case = TRUE)
     }
+    left <- attr(data, "pp_left_out")
+    if (length(left) && nrow(left)) left_out <- c(left_out, sprintf("%s, row %d (%s)", sheet, left$row, left$text))
     found[[id]] <- facility_table_text(data)
   }
+  attr(found, "rejected") <- rejected
+  attr(found, "left_out") <- left_out
   found
 }
 
@@ -89,16 +121,20 @@ facility_source_server <- function(input, output, session, library, use, tables,
     if (is.null(file)) return(loaded(NULL))
     found <- tryCatch(facility_read_file(file$datapath, file$name, tables), error = function(e) list())
     for (id in names(found)) shiny::updateTextAreaInput(session, id, value = found[[id]])
-    loaded(names(found))
+    loaded(list(tables = names(found), rejected = attr(found, "rejected"), left_out = attr(found, "left_out")))
   }, ignoreNULL = FALSE)
   output$file_status <- shiny::renderUI({
     if (is.null(source_file())) return(NULL)
-    found <- loaded()
-    if (!length(found)) return(shiny::div(class = "alert alert-warning", sprintf(
+    found <- loaded()$tables
+    rejected <- loaded()$rejected
+    refused <- if (length(rejected)) shiny::div(class = "alert alert-warning", sprintf("Not loaded, so the values on the page stay. %s", paste(rejected, collapse = " ")))
+    if (!length(found)) return(if (length(rejected)) refused else shiny::div(class = "alert alert-warning", sprintf(
       "No table of this section was found in the file. Name the worksheets %s.", paste(sheets, collapse = ", "))))
     left <- setdiff(names(tables), found)
-    shiny::div(class = "alert alert-success", sprintf("From the file: %s.", paste(sheets[names(tables) %in% found], collapse = ", ")),
-      if (length(left)) sprintf(" Not in the file, so the values on the page stay: %s.", paste(sheets[left], collapse = ", ")))
+    left_out <- loaded()$left_out
+    shiny::tagList(shiny::div(class = "alert alert-success", sprintf("From the file: %s.", paste(sheets[names(tables) %in% found], collapse = ", ")),
+      if (length(left)) sprintf(" Not in the file, so the values on the page stay: %s.", paste(sheets[left], collapse = ", "))), refused,
+      if (length(left_out)) shiny::p(class = "help-block", sprintf("Rows not imported, because they look like a total or a note: %s.", paste(left_out, collapse = "; "))))
   })
   output$tables_file <- shiny::downloadHandler(filename = paste0(gsub("_", "-", use), "-tables.xlsx"), content = function(file) {
     data <- lapply(names(tables), function(id) tryCatch({

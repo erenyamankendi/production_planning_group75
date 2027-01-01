@@ -563,15 +563,8 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
                                 revision = 0L, redraw = 0L, uploads = 0L, import_error = NULL, source = NULL, pending_delete = integer(),
                                 pending_delete_revision = NA_integer_)
     source_file <- pp_source_server(input, session, library, "forecasting", empty = "Enter rows manually")
-    file_sheets <- shiny::reactive({
-      file <- source_file()
-      if (is.null(file) || tolower(tools::file_ext(file$name)) != "xlsx") return(character())
-      tryCatch(readxl::excel_sheets(file$datapath), error = function(e) character())
-    })
-    file_sheet <- shiny::reactive({
-      sheets <- file_sheets()
-      if (length(input$sheet) == 1L && input$sheet %in% sheets) input$sheet else if (length(sheets)) sheets[1L] else NULL
-    })
+    worksheet <- pp_sheet_server(input, session, source_file, "forecasting", "sheet")
+    file_sheet <- worksheet$sheet
     file_key <- shiny::reactive(if (is.null(source_file())) "manual" else paste(c(source_file()$datapath, file_sheet()), collapse = "|"))
     keep_summary <- pp_left_out_server(input, output, session, file_key,
       function() structure(list(), pp_left_out = rv$source$left_out, pp_summary_kept = rv$source$summary_kept))
@@ -589,9 +582,8 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
     output$excel_sheet_ui <- shiny::renderUI({
       file <- source_file()
       if (is.null(file) || tolower(tools::file_ext(file$name)) != "xlsx") return(NULL)
-      sheets <- file_sheets()
-      if (!length(sheets)) return(shiny::p("Excel worksheets could not be read."))
-      shiny::selectInput(session$ns("sheet"), "Excel worksheet", choices = sheets, selected = shiny::isolate(file_sheet()))
+      if (!length(worksheet$sheets())) return(shiny::p("Excel worksheets could not be read."))
+      worksheet$ui(always = TRUE)
     })
     output$file_kind <- shiny::renderText({
       if (is.null(source_file())) "none" else tolower(tools::file_ext(source_file()$name))

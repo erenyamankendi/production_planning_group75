@@ -223,4 +223,39 @@ local({
     stopifnot(eoq()$q == 100, eoq_all()$Q[2] == 100, single()$used$Source[1] == "File", single()$used$Source[3] == "Manual", !failed(abc()))
   })
   cat("PASS B07 a missing demand blocks one item until it is entered, with the same answer in both EOQ results.\n")
+  # B08, B09: Newsvendor opens the worksheet with the demand table and reads the same headers as the file list.
+  newsvendor_of <- function(name, ...) {
+    result <- NULL
+    shiny::testServer(inventory_server, {
+      do.call(session$setInputs, utils::modifyList(defaults, list(nv_table_source = "file", nv_penalty = 0)))
+      session$setInputs(nv_file = excel_test(name), ...)
+      result <<- newsvendor()
+    })
+    result
+  }
+  for (name in c("nvTwo", "nvTr", "nvCount")) {
+    stopifnot(identical(pp_library_inspect(excel_test(name)$datapath, paste0(name, ".xlsx")), "newsvendor"))
+    at_zero <- newsvendor_of(name); with_penalty <- newsvendor_of(name, nv_penalty = 6)
+    stopifnot(at_zero$target == 100, at_zero$order == 80, with_penalty$target == 150, with_penalty$order == 130)
+  }
+  stopifnot(identical(newsvendor_of("nvDistr", nv_penalty = 6)$order, newsvendor_of("nvCount", nv_penalty = 6)$order),
+    pp_guess_use(data.frame(Period = 1:2, Demand = 1:2, Count = 1:2)) == "forecasting",
+    pp_guess_use(data.frame(Period = 1:2, Demand = 1:2, `Customer count` = 1:2, check.names = FALSE)) == "forecasting",
+    pp_guess_use(data.frame(Item = "A", Demand = 1, Unit_cost = 2, Order_frequency = 3)) == "inventory",
+    identical(inv_demand_columns(c("Demand", "Prob.", "Count"))[1:3], list(demand = "Demand", probability = "Prob.", frequency = "Count")))
+  shiny::testServer(inventory_server, {
+    do.call(session$setInputs, utils::modifyList(defaults, list(nv_table_source = "file", nv_penalty = 0)))
+    session$setInputs(nv_file = excel_test("nvTwo"))
+    stopifnot(grepl("Notes", html(output$nv_worksheet_ui)), newsvendor()$order == 80)
+    # An edit belongs to its worksheet, and the user's choice is used until the file changes.
+    session$setInputs(nv_edit_table_cell_edit = list(row = 2L, col = 0L, value = "110"))
+    stopifnot(newsvendor()$order == 90)
+    session$setInputs(nv_worksheet = "Notes")
+    stopifnot(grepl("needs a Demand column", conditionMessage(newsvendor())))
+    session$setInputs(nv_worksheet = "Demand")
+    stopifnot(newsvendor()$order == 90)
+    session$setInputs(nv_file = excel_test("nvTr"))
+    stopifnot(newsvendor()$order == 80)
+  })
+  cat("PASS B08, B09 Newsvendor finds its worksheet and reads Demand, Talep, Frequency, Frekans and Count.\n")
 })

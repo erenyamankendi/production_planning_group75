@@ -2534,7 +2534,7 @@
       "checksum": "4da8104fd7bf1b82f624d58e153bf4fe"
     },
     "R/aggregate_planning.R": {
-      "checksum": "bd7dfedb6c4c0beff2c25796249ec7b7"
+      "checksum": "58fb8993fcb80081f72767125b268ee6"
     },
     "R/aggregate_results.R": {
       "checksum": "c427ddb632e6c86a4fe9886b6d5ae837"
@@ -2558,10 +2558,10 @@
       "checksum": "8141c3979106df3defa8bd74abacf5d7"
     },
     "R/data_library.R": {
-      "checksum": "9fb2e2508c092e65d4373818fdf31f66"
+      "checksum": "cefa5f7311b820284bae6f871c515212"
     },
     "R/data_management.R": {
-      "checksum": "2a4c2c5c1a024ba01090bcd2d7fe0d3c"
+      "checksum": "8a984119d7433b975414fadecdf930ec"
     },
     "R/editable_tables.R": {
       "checksum": "4f969a3d19a2a4fd7d6a7428797ca414"
@@ -2573,7 +2573,7 @@
       "checksum": "142b5b36ac460564f44217970007457e"
     },
     "R/facility_files.R": {
-      "checksum": "75721eafbb886212cce70fb546c203a3"
+      "checksum": "af63642b6653f6703373103a47a974de"
     },
     "R/facility_inputs.R": {
       "checksum": "df9fdc161b1571cdee7ab295ad7c8c61"
@@ -2606,7 +2606,7 @@
       "checksum": "9a076ce0570e97c6aa805a00bc07d48d"
     },
     "R/inventory.R": {
-      "checksum": "1660368a21c36f196b79b00796d8a814"
+      "checksum": "5428ce9f40f62809f2f48d3f8e5f88f2"
     },
     "R/inventory_core.R": {
       "checksum": "2b577d84c3b42f33159232f2119f87f1"
