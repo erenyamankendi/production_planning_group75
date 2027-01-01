@@ -18,21 +18,83 @@ pp_cell_kinds <- function(raw) {
   matrix(kinds, nrow = nrow(raw))
 }
 
-# The header is the all-text row (at least two labels) with the most numeric/date cells beneath
-# its labelled columns, up to the next candidate row. Without such a row, the first non-empty row is used.
-pp_detect_header_row <- function(kinds) {
+# The text of every cell, "" for empty cells. Used with the kinds to tell column names from values.
+pp_cell_texts <- function(raw) {
+  texts <- vapply(raw, function(column) vapply(column, function(cell) {
+    if (is.null(cell) || length(cell) != 1L || is.na(cell)) "" else trimws(as.character(cell))
+  }, character(1)), character(nrow(raw)))
+  matrix(texts, nrow = nrow(raw))
+}
+
+# Text that stands for a value: a number, a date or a mark for a missing value. Column names are not like this.
+pp_value_text <- function(text) {
+  text <- trimws(text)
+  grepl("^[+-]?[0-9]+([.,][0-9]+)*$", text) | grepl("^[0-9]{1,4}[-./][0-9]{1,2}([-./][0-9]{1,4})?$", text) |
+    tolower(text) %in% c("n/a", "na", "nan", "-", "--", "?", "#n/a", "yok")
+}
+
+# Column names used by the sections, compared as whole names.
+pp_known_header <- function(labels) {
+  ap_header_key(sub(ap_unit_suffix_pattern, "", labels, perl = TRUE)) %in% c(ap_header_key(pp_period_names),
+    "periodname", "monthname", "donemadi", "demand", "demandforecast", "forecast", "sales", "talep", "taleptahmini", "tahmin", "satis",
+    ap_days_headers, ap_hours_headers, "item", "itemcode", "itemname", "code", "sku", "product", "productcode", "name", "kod",
+    "urun", "urunkodu", "malzeme", "unitcost", "cost", "price", "unitprice", "maliyet", "birimmaliyet", "fiyat", "birimfiyat",
+    "orderingcost", "ordercost", "setupcost", "holdingcost", "productionrate", "leadtime", "probability", "frequency", "count",
+    "olasilik", "frekans", "department", "machine", "job", "site", "factor", "weight", "x", "y", "load", "area")
+}
+
+# The header is an all-text row with at least two labels. A text row inside a table can look the same, so a row
+# under an earlier header counts as data when its cells are values typed as text (3 | 30), when the earlier row
+# holds known column names and this one does not, or when the columns hold numbers above it as they do below it.
+# Of the remaining rows, the one with the most values beneath its labels up to the next such row is the header.
+# Without one, the first non-empty row is used.
+pp_detect_header_row <- function(kinds, texts) {
   filled <- which(rowSums(kinds != "empty") > 0L)
   if (!length(filled)) return(NA_integer_)
   candidates <- which(rowSums(kinds == "text") >= 2L & rowSums(kinds == "number" | kinds == "date") == 0L)
   if (!length(candidates)) return(filled[1])
+  value <- kinds == "number" | kinds == "date"
+  known <- vapply(candidates, function(row) sum(pp_known_header(texts[row, kinds[row, ] == "text"])), numeric(1))
+  headers <- 1L
+  for (i in seq_along(candidates)[-1L]) {
+    top <- candidates[tail(headers, 1L)]; row <- candidates[i]
+    columns <- kinds[row, ] == "text"
+    above <- if (row - top > 1L) value[(top + 1L):(row - 1L), , drop = FALSE]
+    attached <- all((top:row) %in% filled) && all(kinds[top, columns] == "text")
+    last <- if (i < length(candidates)) candidates[i + 1L] - 1L else nrow(kinds)
+    below <- if (last > row) columns & colSums(value[(row + 1L):last, , drop = FALSE]) > 0L else columns & FALSE
+    inside <- attached && known[i] <= known[tail(headers, 1L)] && (
+      all(pp_value_text(texts[row, columns])) ||
+      (known[tail(headers, 1L)] >= 2L && known[i] == 0L) ||
+      (!is.null(above) && any(below) && all(colMeans(above[, below, drop = FALSE]) >= 0.5)))
+    if (!inside) headers <- c(headers, i)
+  }
+  candidates <- candidates[headers]
+  counted <- value | (kinds == "text" & pp_value_text(texts))
   scores <- vapply(seq_along(candidates), function(i) {
     row <- candidates[i]
     last <- if (i < length(candidates)) candidates[i + 1L] - 1L else nrow(kinds)
-    if (last <= row) return(0)
-    labelled <- kinds[row, ] == "text"
-    sum(kinds[(row + 1L):last, labelled, drop = FALSE] %in% c("number", "date"))
+    if (last <= row) 0 else sum(counted[(row + 1L):last, kinds[row, ] == "text"])
   }, numeric(1))
   if (max(scores) > 0) candidates[which.max(scores)] else candidates[1]
+}
+
+# Columns that name things. Their values stay as they are written, so a code such as 007 keeps its zeros.
+pp_code_column <- function(name) {
+  key <- ap_header_key(name)
+  grepl("item|code|sku|part|product(?!ion)|name|department|machine|site|factor|kod|urun|malzeme|bolum|makine", key, perl = TRUE) &
+    !grepl("cost|price|demand|rate|maliyet|fiyat|talep", key)
+}
+
+# Numbers that Excel stores as text ("30"). Only a column where every filled cell is a plain number is changed.
+# 1.500 can mean 1.5 or 1500, so a column with such cells and no clearer one stays text.
+pp_text_numbers <- function(x) {
+  if (!is.character(x)) return(x)
+  values <- trimws(x[!is.na(x)])
+  if (!length(values) || !all(grepl("^[+-]?(0|[1-9][0-9]*)([.][0-9]+)?$", values))) return(x)
+  pointed <- grep(".", values, fixed = TRUE, value = TRUE)
+  if (length(pointed) && all(grepl("^[+-]?[1-9][0-9]{0,2}[.][0-9]{3}$", pointed))) return(x)
+  as.numeric(x)
 }
 
 pp_simplify_cells <- function(cells) {
@@ -55,7 +117,7 @@ pp_simplify_cells <- function(cells) {
   out
 }
 
-pp_read_excel_table <- function(path, sheet) {
+pp_read_excel_table <- function(path, sheet, text_numbers = FALSE) {
   # The reader's own message names a temporary file on the server, so a damaged file gets a plain one.
   if (inherits(tryCatch(readxl::excel_sheets(path), error = identity), "error")) {
     pp_stop("This Excel file could not be opened. Open it in Excel, save it again as .xlsx and upload it.")
@@ -63,9 +125,15 @@ pp_read_excel_table <- function(path, sheet) {
   raw <- readxl::read_excel(path, sheet = sheet, col_names = FALSE, col_types = "list",
                             range = readxl::cell_limits(c(1L, 1L), c(NA_integer_, NA_integer_)),
                             .name_repair = "minimal")
+  pp_table_from_cells(raw, text_numbers)
+}
+
+# Table from the cells of a worksheet (a list of columns, each a list of cells).
+# text_numbers = TRUE also reads numbers stored as text, except in columns of codes and names.
+pp_table_from_cells <- function(raw, text_numbers = FALSE) {
   if (!nrow(raw) || !ncol(raw)) pp_stop("The worksheet is empty.")
   kinds <- pp_cell_kinds(raw)
-  header <- pp_detect_header_row(kinds)
+  header <- pp_detect_header_row(kinds, pp_cell_texts(raw))
   if (is.na(header)) pp_stop("The worksheet is empty.")
   body_rows <- if (header < nrow(raw)) (header + 1L):nrow(raw) else integer()
   labels <- vapply(raw[header, ], function(cell) {
@@ -106,6 +174,13 @@ pp_read_excel_table <- function(path, sheet) {
   }
   data <- lapply(which(keep), function(j) pp_simplify_cells(raw[[j]][body_rows]))
   data <- as.data.frame(stats::setNames(data, labels), check.names = FALSE, stringsAsFactors = FALSE)
+  if (text_numbers) {
+    was_text <- vapply(data, is.character, logical(1))
+    for (j in which(was_text & !pp_code_column(labels))) data[[j]] <- pp_text_numbers(data[[j]])
+    attr(data, "pp_text_numbers") <- names(data)[was_text & vapply(data, is.numeric, logical(1))]
+  }
+  # Rows with numbers above the header are not read, so the user is told about them.
+  attr(data, "pp_skipped_rows") <- which(rowSums(kinds[seq_len(header - 1L), , drop = FALSE] == "number") > 0L)
   attr(data, "pp_header_row") <- header
   attr(data, "pp_note_rows") <- note_rows
   data
@@ -149,11 +224,11 @@ pp_comma_numbers <- function(x) {
   length(values) > 0L && all(grepl("^[+-]?[0-9]+(,[0-9]+)?$", values)) && any(grepl(",", values, fixed = TRUE))
 }
 
-pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", decimal = "auto") {
+pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", decimal = "auto", text_numbers = TRUE) {
   extension <- tolower(tools::file_ext(filename))
   if (extension == "xlsx") {
     if (!requireNamespace("readxl", quietly = TRUE)) pp_stop("The readxl package is required for Excel files.")
-    data <- pp_read_excel_table(path, sheet)
+    data <- pp_read_excel_table(path, sheet, text_numbers)
   } else if (extension == "csv") {
     if (!decimal %in% c("auto", ".", ",")) pp_stop("Select a decimal mark.")
     lines <- pp_csv_lines(path)
@@ -449,6 +524,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
                           sheet = if (tolower(tools::file_ext(file$name)) == "xlsx") file_sheet() else NULL,
                           header_row = attr(result, "pp_header_row"),
                           note_rows = attr(result, "pp_note_rows"),
+                          text_numbers = attr(result, "pp_text_numbers"), skipped_rows = attr(result, "pp_skipped_rows"),
                           decimal = attr(result, "pp_decimal"),
                           decimal_detected = identical(input$decimal, "auto"))
         columns <- names(result)
@@ -630,6 +706,14 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
         if (!is.null(source$header_row) && source$header_row > 1L) {
           chips <- c(chips, list(shiny::span(class = "pp-chip pp-chip-note", shiny::icon("arrow-down"),
                                              sprintf("Header detected in row %d", source$header_row))))
+        }
+        if (length(source$skipped_rows)) {
+          chips <- c(chips, list(shiny::span(class = "pp-chip pp-chip-note", sprintf("Row%s %s above the header not imported",
+            if (length(source$skipped_rows) == 1L) "" else "s", paste(utils::head(source$skipped_rows, 5L), collapse = ", ")))))
+        }
+        if (length(source$text_numbers)) {
+          chips <- c(chips, list(shiny::span(class = "pp-chip pp-chip-note",
+            sprintf("Numbers stored as text read as numbers: %s", paste(source$text_numbers, collapse = ", ")))))
         }
         if (identical(source$decimal, ",")) {
           chips <- c(chips, list(shiny::span(class = "pp-chip pp-chip-note",

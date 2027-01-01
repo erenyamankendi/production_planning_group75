@@ -2561,7 +2561,7 @@
       "checksum": "9fb2e2508c092e65d4373818fdf31f66"
     },
     "R/data_management.R": {
-      "checksum": "de7cd323dd8b640b339df5625aa2d134"
+      "checksum": "5f5057cde3fc87d6d2e75dadc012b128"
     },
     "R/editable_tables.R": {
       "checksum": "4f969a3d19a2a4fd7d6a7428797ca414"
@@ -2573,7 +2573,7 @@
       "checksum": "142b5b36ac460564f44217970007457e"
     },
     "R/facility_files.R": {
-      "checksum": "a862b3d6d3ad72b33450793cf09743ee"
+      "checksum": "cf6c6241d5c762a4ee0298f7259d4c6a"
     },
     "R/facility_inputs.R": {
       "checksum": "df9fdc161b1571cdee7ab295ad7c8c61"

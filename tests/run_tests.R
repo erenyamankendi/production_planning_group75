@@ -774,6 +774,44 @@ local({
     unlink(c(damaged, headers))
   })
 
+  # Workbooks of the Excel test of January 2027. The names of these checks start with the finding they cover.
+  excel_file <- function(name) file.path(app_dir, "tests", "fixtures", "excel_findings", paste0(name, ".xlsx"))
+  read_excel <- function(name, sheet = "Data", ...) pp_read_dataset(excel_file(name), paste0(name, ".xlsx"), sheet = sheet, ...)
+  average_3 <- function(y) pp_moving_average(y, n = 3)$forecast
+  # A worksheet built cell by cell, so numbers and text can share a column. NA is an empty cell.
+  sheet_cells <- function(...) {
+    rows <- list(...)
+    columns <- lapply(seq_along(rows[[1L]]), function(j) lapply(rows, function(row) row[[j]]))
+    structure(columns, names = paste0("c", seq_along(columns)), row.names = seq_along(rows), class = "data.frame")
+  }
+  check("B01 text cells inside a table never replace the real header", {
+    for (name in c("mixed", "prefix", "numerictext", "mixed2")) {
+      data <- read_excel(name)
+      stopifnot(identical(names(data), c("Period", "Demand")), attr(data, "pp_header_row") == 1L, identical(data$Period, as.numeric(1:8)))
+      close_to(average_3(data$Demand), 70)
+    }
+    data <- read_excel("midtext")
+    wrong <- pp_wrong_number(data, "Period")
+    stopifnot(nrow(data) == 8L, wrong$column == "Demand", wrong$row == 3L, wrong$value == "N/A")
+    header <- function(...) attr(pp_table_from_cells(sheet_cells(...)), "pp_header_row")
+    # A plan whose bad row has more rows below it than above it.
+    stopifnot(header(list("Period", "Demand", "Days"), list("Jan", 100, 20), list("Feb", "n/a", NA), list("Mar", 1, 2), list("Apr", 1, 2), list("May", 1, 2)) == 1L,
+              header(list("Month", "Demand"), list("Jan", "late"), list("Feb", 2), list("Mar", 3)) == 1L,
+              header(list("Hafta no", "Satilan"), list("1", "10"), list(2, 20)) == 1L,
+              # Title and information rows above the header are still skipped.
+              header(list("Report", "Sales"), list("Version", 3), list("Month", "Demand"), list("Jan", 5), list("Feb", 6)) == 3L,
+              header(list("Plant", "Ankara"), list("Month", "Demand"), list("Jan", 5)) == 2L,
+              header(list("Plant", "Ankara"), list("Month", "Demand"), list("1", "5"), list("2", "6")) == 2L)
+  })
+  check("B16 numbers stored as text are read only when they are clear, and codes keep their zeros", {
+    stopifnot(identical(attr(read_excel("mixed2"), "pp_text_numbers"), "Demand"),
+              identical(pp_text_numbers(c("1.500", "2.000")), c("1.500", "2.000")), identical(pp_text_numbers(c("1.500", "2.25")), c(1.5, 2.25)),
+              identical(pp_text_numbers(c("007", "8")), c("007", "8")), identical(pp_text_numbers(c("0.125", NA)), c(0.125, NA)),
+              identical(pp_text_numbers(c("10", "abc")), c("10", "abc")))
+    data <- pp_table_from_cells(sheet_cells(list("Item_code", "Machine", "Production_rate"), list("7", "1", "5"), list("8", "2", "6")), text_numbers = TRUE)
+    stopifnot(identical(data$Item_code, c("7", "8")), identical(data$Machine, c("1", "2")), identical(data$Production_rate, c(5, 6)))
+  })
+
   cat(sprintf("\nMethod checks: %d passed; %d failed.\n",passed,length(failures)))
   if (length(failures)) stop(paste(failures,collapse="\n"),call.=FALSE)
 })

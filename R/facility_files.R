@@ -49,7 +49,7 @@ facility_read_file <- function(path, name, tables) {
   found <- list()
   for (sheet in sheets) {
     # A relationship chart holds letters only, so it is read as text when the reader for numbers refuses it.
-    data <- tryCatch(pp_read_dataset(path, name, sheet = if (excel) sheet), error = function(e)
+    data <- tryCatch(pp_read_dataset(path, name, sheet = if (excel) sheet, text_numbers = FALSE), error = function(e)
       tryCatch(inv_read_items(path, name, if (excel) sheet), error = function(e) NULL))
     if (!is.data.frame(data) || !nrow(data)) next
     key <- gsub("[^a-z]", "", tolower(sheet))
