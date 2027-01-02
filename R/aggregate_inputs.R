@@ -10,6 +10,17 @@ ap_header_key <- function(header) {
   tolower(gsub("[^A-Za-z0-9]", "", header, useBytes = TRUE))
 }
 
+# The words of a header in the same plain letters: "Order_cost", "OrderCost" and "ORDER COST" give order and cost.
+# A rule on words does not find "count" in Discount or "order" in Backorder.
+ap_header_words <- function(header) {
+  from <- c("\u00e7", "\u011f", "\u0131", "\u00f6", "\u015f", "\u00fc", "\u00c7", "\u011e", "\u0130", "\u00d6", "\u015e", "\u00dc")
+  to <- c("c", "g", "i", "o", "s", "u", "C", "G", "I", "O", "S", "U")
+  header <- as.character(header)
+  for (k in seq_along(from)) header <- gsub(from[k], to[k], header, fixed = TRUE, useBytes = TRUE)
+  header <- gsub("([a-z])([A-Z])", "\\1 \\2", header, useBytes = TRUE)
+  lapply(strsplit(tolower(header), "[^a-z0-9]+", useBytes = TRUE), function(words) words[nzchar(words)])
+}
+
 ap_days_headers <- c("daycount", "days", "workingday", "workingdays", "workday", "workdays",
                      "businessdays", "numberofworkingdays", "numberofworkdays",
                      "calismagunu", "calismagunleri", "calismagunusayisi", "isgunu", "isgunleri", "isgunusayisi", "gunsayisi")

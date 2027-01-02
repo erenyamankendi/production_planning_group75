@@ -150,6 +150,17 @@ summary { display: list-item; }
   .pp-chart::before { content: "Swipe sideways to see the whole chart."; position: sticky; left: 0; display: inline-block; color: var(--pp-muted); font-size: 13px; }
   .pp-chart-foot { position: sticky; left: 0; flex-wrap: wrap; padding-bottom: 6px; }
   .pp-q > div { position: fixed; top: auto; bottom: 14px; left: 14px; right: 14px; width: auto; }
+  /* The list of files: a section box is 300px wide, too wide for a name and a button beside it. Each file takes two
+     lines instead, its name and then the section box with the Remove button. */
+  .pp-file-rows { display: block; position: relative; }
+  .pp-file-rows > tbody { display: block; }
+  .pp-file-rows > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .pp-file-rows > tbody > tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center;
+    padding: 10px 0; border-top: 1px solid var(--pp-line); }
+  .pp-file-rows > tbody > tr:first-child { border-top: 0; padding-top: 0; }
+  .pp-files.pp-file-rows > tbody > tr > * { display: block; padding: 0; border: 0; }
+  .pp-file-rows > tbody > tr > th { grid-column: 1 / -1; }
+  .pp-file-rows .shiny-input-container { width: 100%; }
 }
 .pp-chart-modal .modal-dialog { width: 92vw; max-width: 1500px; }
 

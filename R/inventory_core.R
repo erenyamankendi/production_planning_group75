@@ -253,10 +253,21 @@ inv_discount <- function(demand, order_cost, breaks, holding_mode, holding = NA,
   ordering <- D * S / candidate
   holding_cost <- h * candidate / 2
   total <- purchase + ordering + holding_cost
-  # Lowest total cost; ties go to the smaller order quantity.
-  tol <- 1e-9 * max(1, abs(total))
-  best <- which(total <= min(total) + tol)
-  best <- best[which.min(candidate[best])]
+  # Lowest total cost; ties go to the smaller order quantity. The purchase cost can be a billion times the saving, so
+  # costs are compared by their difference: D x (price difference) plus the difference of ordering and holding cost.
+  # Two costs are equal only when they differ by no more than the rounding error of this subtraction.
+  relevant <- function(Q, row) D * S / Q + h[row] * Q / 2
+  gap <- function(Q, row, Q0, row0) D * (price[row] - price[row0]) + (relevant(Q, row) - relevant(Q0, row0))
+  noise <- function(Q, row, Q0, row0) 8 * .Machine$double.eps *
+    (ifelse(price[row] == price[row0], 0, D * (price[row] + price[row0])) + relevant(Q, row) + relevant(Q0, row0))
+  cheapest <- function(Q, row) {
+    first <- which.min(gap(Q, row, Q[1L], row[1L]))
+    first <- which.min(gap(Q, row, Q[first], row[first]))
+    ties <- which(gap(Q, row, Q[first], row[first]) <= noise(Q, row, Q[first], row[first]))
+    list(at = ties[which.min(Q[ties])], tie = length(ties) > 1L)
+  }
+  main <- cheapest(candidate, seq_along(price))
+  best <- main$at
   table <- data.frame(row = seq_along(price), min_qty = min_qty,
     max_qty = ifelse(is.finite(upper), upper, NA_real_), unit_price = price, holding = h,
     eoq = eoq, realizable = realizable, candidate = candidate, status = status,
@@ -265,13 +276,14 @@ inv_discount <- function(demand, order_cost, breaks, holding_mode, holding = NA,
   # Comparison only: the cheapest whole quantity. The cost is convex, so in every price range it is one of the two
   # whole neighbours of the EOQ, moved into the range.
   whole <- cbind(pmin(pmax(floor(eoq), lower), upper), pmin(pmax(ceiling(eoq), lower), upper))
-  whole_total <- purchase + D * S / whole + h * whole / 2
-  exact <- which(whole_total <= min(whole_total) + tol, arr.ind = TRUE)
-  exact <- exact[which.min(whole[exact]), ]
-  list(method = "discount", whole_q = whole[exact[1L], exact[2L]], whole_price = price[exact[1L]],
-       whole_total = whole_total[exact[1L], exact[2L]], demand = D, order_cost = S, table = table, best = best,
-       q = candidate[best], price = price[best], total = total[best],
-       tie = length(which(total <= min(total) + tol)) > 1)
+  whole_row <- rep(seq_along(price), 2L)
+  exact <- cheapest(c(whole), whole_row)$at
+  whole_q <- c(whole)[exact]; whole_row <- whole_row[exact]
+  saving <- -gap(whole_q, whole_row, candidate[best], best)
+  list(method = "discount", whole_q = whole_q, whole_price = price[whole_row], whole_total = purchase[whole_row] + relevant(whole_q, whole_row),
+       # What the cheapest whole quantity saves against the selected one, 0 when the two cost the same.
+       whole_saving = if (saving > noise(whole_q, whole_row, candidate[best], best)) saving else 0,
+       demand = D, order_cost = S, table = table, best = best, q = candidate[best], price = price[best], total = total[best], tie = main$tie)
 }
 
 inv_discount_curves <- function(result, points = 200) {
@@ -304,6 +316,26 @@ inv_newsvendor_table <- function(demand, probability) {
   probability <- probability / sum(probability)
   values <- sort(unique(demand))
   data.frame(demand = values, probability = vapply(values, function(value) sum(probability[demand == value]), numeric(1)))
+}
+
+# Do the probability and the frequency column of a file describe the same demand? Both are checked on their own,
+# repeated demand values are merged and the shares are compared per demand value. Probabilities are usually written
+# rounded, so a share may differ by half a unit of their last decimal (two decimals at least). Two columns that give
+# different targets at the critical ratio are never the same. NA when neither column can be used.
+inv_same_distribution <- function(demand, probability, frequency, ratio = NULL) {
+  demand <- suppressWarnings(as.numeric(demand))
+  count <- suppressWarnings(as.numeric(frequency))
+  p <- tryCatch(inv_newsvendor_table(demand, probability), error = function(e) NULL)
+  f <- if (!anyNA(count) && all(count >= 0) && sum(count) > 0) tryCatch(inv_newsvendor_table(demand, count / sum(count)), error = function(e) NULL)
+  if (is.null(p) && is.null(f)) return(NA)
+  if (is.null(p) || is.null(f)) return(FALSE)
+  text <- format(suppressWarnings(as.numeric(probability)), scientific = FALSE, digits = 15, trim = TRUE)
+  decimals <- max(2L, nchar(sub("0+$", "", sub("^[^.]*[.]?", "", text))))
+  # Rows with the same demand add up their rounding.
+  repeats <- as.numeric(table(factor(demand, levels = p$demand)))
+  if (any(abs(p$probability - f$probability) > repeats * 0.5 * 10^-decimals + 1e-9)) return(FALSE)
+  target <- function(table) { total <- cumsum(table$probability); total[length(total)] <- 1; which(total >= ratio - 1e-9)[1L] }
+  is.null(ratio) || target(p) == target(f)
 }
 
 inv_newsvendor <- function(unit_cost, price, salvage, penalty = 0, starting = 0, distribution) {

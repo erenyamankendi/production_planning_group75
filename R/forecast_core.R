@@ -77,6 +77,16 @@ pp_ahead_max <- 60L
 # observations, and never more than 60.
 pp_ahead_limit <- function(observations) as.integer(min(pp_ahead_max, max(12L, observations)))
 
+# Periods that Compare methods can hide: at most a third of the observations, and never more than the methods can
+# forecast. Hiding at least one period is always allowed. The page and the calculation use the same check.
+pp_holdout_limit <- function(observations) as.integer(min(pp_ahead_max, max(1L, floor(observations / 3))))
+pp_holdout <- function(value, observations) {
+  limit <- pp_holdout_limit(observations)
+  tryCatch(pp_integer(value, "Last periods to hide", 1L, limit), error = function(e) pp_stop(sprintf(
+    "Last periods to hide must be a whole number from 1 to %d. The limit is a third of the %d observations and never more than %d.",
+    limit, observations, pp_ahead_max)))
+}
+
 pp_ahead <- function(result, h) {
   h <- pp_integer(h, "Periods ahead", 1L, pp_ahead_max)
   tau <- seq_len(h)
@@ -184,6 +194,17 @@ pp_best_weights <- function(y, n) {
   best$weights
 }
 
+# Weights as text that can be typed back: each one is rounded down to the given decimals, and the units still missing
+# from the sum of 1 go to the weights with the largest rest. A weight of 0 stays 0 and the order does not change.
+pp_weight_text <- function(weights, digits = 6L) {
+  exact <- weights * 10^digits
+  units <- floor(exact)
+  missing_units <- round(10^digits - sum(units))
+  largest <- order(exact - units, decreasing = TRUE)[seq_len(max(0, missing_units))]
+  units[largest] <- units[largest] + 1
+  paste(vapply(units / 10^digits, formatC, character(1), format = "f", digits = digits, drop0trailing = TRUE), collapse = ", ")
+}
+
 pp_weighted_average <- function(y, n = 3L, weights = c(0.5, 0.3, 0.2), mode = "manual") {
   y <- pp_series(y)
   if (!mode %in% c("manual", "auto")) pp_stop("Choose manual weights or the minimum-MSE weight search.")
@@ -200,9 +221,9 @@ pp_weighted_average <- function(y, n = 3L, weights = c(0.5, 0.3, 0.2), mode = "m
   if (length(y) > n) for (t in seq.int(n + 1L, length(y))) {
     fitted[t] <- sum(weights * rev(y[seq.int(t - n, t - 1L)]))
   }
-  shown <- if (mode == "auto") signif(weights, 6) else weights
+  # The calculation keeps the exact weights. The text can be typed into the weights box: six decimals that add up to 1.
   pp_result("Weighted Moving Average", y, fitted, sum(weights * rev(tail(y, n))),
-            list(N = n, Weights_most_recent_first = paste(shown, collapse = ", "),
+            list(N = n, Weights_most_recent_first = if (mode == "auto") pp_weight_text(weights) else paste(weights, collapse = ", "),
                  Selection = if (mode == "auto") "Minimum MSE (weights >= 0, sum 1)" else "manual"),
             accuracy_label = if (mode == "auto") "Weight-fitting accuracy (not independent test accuracy)" else "Historical one-step accuracy",
             details = list(weights = weights))
@@ -475,6 +496,21 @@ pp_seasonal_decomposition <- function(y, period = 4L, type = "multiplicative", s
                          factors = decomposition$factors, last = length(y), combine = type))
 }
 
+# Limits of the automatic search that are shown on the page: p, q and the sum of all AR and MA orders (p + q + P + Q).
+# The differences d and D do not count. In the forecast package the stepwise search does not apply max.order, so the
+# orders of the returned model are checked here.
+pp_arima_max_order <- 5L
+pp_arima_orders <- function(model) {
+  order <- forecast::arimaorder(model)
+  vapply(c(p = "p", d = "d", q = "q", P = "P", D = "D", Q = "Q"), function(name)
+    if (name %in% names(order)) as.integer(order[[name]]) else 0L, integer(1))
+}
+pp_arima_within <- function(model, max_p, max_q, seasonal) {
+  order <- pp_arima_orders(model)
+  most <- if (seasonal) c(P = 2L, D = 1L, Q = 2L) else c(P = 0L, D = 0L, Q = 0L)
+  all(order <= c(p = max_p, d = 2L, q = max_q, most)) && sum(order[c("p", "q", "P", "Q")]) <= pp_arima_max_order
+}
+
 pp_box_jenkins <- function(y, family = "arima", p = 1L, d = 1L, q = 1L,
                            include_constant = TRUE, period = 1L, start_phase = 1L,
                            seasonal_search = FALSE, max_p = 5L, max_q = 5L,
@@ -487,6 +523,7 @@ pp_box_jenkins <- function(y, family = "arima", p = 1L, d = 1L, q = 1L,
   if (period > 1L) start_phase <- pp_integer(start_phase, "Starting season", 1L, period) else start_phase <- 1L
   x <- stats::ts(y, start = c(1L, start_phase), frequency = period)
   captured <- character()
+  rejected <- NULL
   model <- withCallingHandlers({
     if (family == "auto_arima") {
       max_p <- pp_integer(max_p, "Maximum p", 0L, 10L)
@@ -497,14 +534,26 @@ pp_box_jenkins <- function(y, family = "arima", p = 1L, d = 1L, q = 1L,
       }
       seasonal_search <- isTRUE(seasonal_search)
       if (seasonal_search && length(y) < 2L * period + 1L) pp_stop("Seasonal ARIMA search needs more than two complete cycles.")
-      forecast::auto.arima(x, max.p = max_p, max.q = max_q,
+      search <- function(stepwise) forecast::auto.arima(x, max.p = max_p, max.q = max_q,
                            start.p = min(2L, max_p), start.q = min(2L, max_q),
                            max.P = if (seasonal_search) 2L else 0L,
                            max.Q = if (seasonal_search) 2L else 0L,
-                           max.order = 5L, max.d = 2L, max.D = if (seasonal_search) 1L else 0L,
+                           max.order = pp_arima_max_order, max.d = 2L, max.D = if (seasonal_search) 1L else 0L,
                            seasonal = seasonal_search, ic = "aicc",
                            allowmean = isTRUE(include_constant), allowdrift = isTRUE(include_constant),
-                           stepwise = search_mode == "fast", approximation = FALSE)
+                           stepwise = stepwise, approximation = FALSE)
+      limits <- sprintf("(p up to %d, q up to %d, at most %d AR and MA terms in total)", max_p, max_q, pp_arima_max_order)
+      found <- search(search_mode == "fast")
+      # The orders of a model outside the limits are not cut: its coefficients belong to those orders. The thorough
+      # search applies the limits to every candidate, so it looks for another model.
+      if (search_mode == "fast" && !pp_arima_within(found, max_p, max_q, seasonal_search)) {
+        rejected <- pp_arima_name(forecast::arimaorder(found))
+        captured <- character()
+        found <- tryCatch(search(FALSE), error = function(e) NULL)
+      }
+      if (is.null(found) || !pp_arima_within(found, max_p, max_q, seasonal_search)) pp_stop(sprintf(
+        "The search found no ARIMA model within the limits %s. Change the largest p or q, or enter the orders yourself with the ARIMA method.", limits))
+      found
     } else {
       if (family != "arima") pp_stop("Unknown Box-Jenkins family.")
       p <- pp_integer(p, "p", 0L, 20L)
@@ -542,10 +591,12 @@ pp_box_jenkins <- function(y, family = "arima", p = 1L, d = 1L, q = 1L,
     stats::Box.test(residuals, lag = lag, fitdf = fit_df, type = "Ljung-Box")$p.value
   } else NA_real_
   parameters <- c(as.list(order), list(Constant_allowed = isTRUE(include_constant),
+                                      Constant_in_model = any(c("intercept", "drift") %in% names(coefficients)),
                                       AIC = model$aic, AICc = model$aicc, BIC = model$bic,
                                       Residual_variance = model$sigma2))
   if (family == "auto_arima") parameters <- c(parameters, list(Selection = "AICc",
-     Search = search_mode, Maximum_p = max_p, Maximum_q = max_q, Maximum_total_order = 5L,
+     Search = if (length(rejected)) "Thorough, after Stepwise left the limits" else if (search_mode == "fast") "Stepwise" else "Thorough",
+     Maximum_p = max_p, Maximum_q = max_q, Maximum_total_order = pp_arima_max_order,
      Seasonal_search = seasonal_search))
   label <- if (family == "auto_arima") "Auto ARIMA" else "ARIMA"
   notes <- c(captured, "Historical fitted accuracy uses parameters estimated on the sample. Prediction intervals are model-based and do not guarantee coverage.")
@@ -553,11 +604,13 @@ pp_box_jenkins <- function(y, family = "arima", p = 1L, d = 1L, q = 1L,
   if (length(ma_terms) && min(Mod(polyroot(c(1, ma_terms)))) < 1.01) notes <- c(notes,
     "The moving average part is at the edge of its allowed range (not invertible), so other coefficients can fit almost equally well and the forecast is uncertain. Try a smaller q or d.")
   if (family == "arima" && isTRUE(include_constant) && order[["d"]] == 2L) notes <- c(notes, "A constant is not used when d = 2.")
+  if (length(rejected)) notes <- c(notes, sprintf(
+    "The Stepwise search chose %s, which is outside the limits %s. The Thorough search was used instead.", rejected, limits))
   if (family == "auto_arima") notes <- c(notes, "Automatic selection minimizes AICc within the displayed search limits; it does not guarantee the lowest future forecast error.")
   if (is.finite(ljung) && ljung < 0.05) notes <- c(notes, "Residual autocorrelation remains significant in the Ljung-Box check; review the model specification.")
   pp_result(label, y, fitted, as.numeric(predictions$mean[1]), parameters,
             accuracy_label = "In-sample model fit (not independent test accuracy)",
-            details = list(model = model, model_name = pp_arima_name(order), transformed = transformed,
+            details = list(model = model, model_name = pp_arima_name(order), thorough_instead = length(rejected) > 0L, transformed = transformed,
                 estimates = data.frame(Parameter = names(coefficients), Estimate = unname(coefficients),
                                         Standard_error = unname(standard_errors)),
                 intervals = data.frame(Level = c("80%", "95%"),
@@ -577,6 +630,24 @@ pp_arima_name <- function(order) {
   }
   if (d > 0L || p + q == 0L) return(name)
   paste0(name, ", the same as ", if (q == 0L) sprintf("AR(%d)", p) else if (p == 0L) sprintf("MA(%d)", q) else sprintf("ARMA(%d,%d)", p, q))
+}
+
+# With p = d = q = 0 the forecast depends on the other parts of the fitted model, not on what the user allowed:
+# a seasonal part, a mean, or neither of them. NULL for every other model.
+pp_arima_level_note <- function(result) {
+  model <- result$details$model
+  order <- pp_arima_orders(model)
+  if (sum(order[c("p", "d", "q")]) > 0L) return(NULL)
+  if (sum(order[c("P", "D", "Q")]) > 0L) return(sprintf(
+    "p, d and q are 0, so the forecast comes from the seasonal part of the model: P = %d, D = %d, Q = %d with season length %d.",
+    order[["P"]], order[["D"]], order[["Q"]], model$arma[5L]))
+  coefficients <- stats::coef(model)
+  if ("intercept" %in% names(coefficients)) return(sprintf(
+    "With p = d = q = 0 the model uses no earlier value, difference or shock, so every forecast is the average of the series, %s.",
+    format(signif(coefficients[["intercept"]], 6), scientific = FALSE, trim = TRUE)))
+  paste("With p = d = q = 0 and no mean in the model every forecast is 0.",
+    if (!isTRUE(result$parameters$Constant_allowed)) "Tick \"Allow a mean / drift where appropriate\" to forecast the average of the series instead."
+    else "A mean was allowed, but the search found a better AICc without it.")
 }
 
 # The fitted model in the course (Nahmias) notation. With W(t) the series after differencing,
@@ -604,7 +675,8 @@ pp_course_notation <- function(model) {
       # AR factors are 1 - ar B^i: a product of two lag terms enters 1 - sum(a_k B^k) with a minus sign.
       # MA factors are 1 + ma B^j: every term enters 1 - sum(b_k B^k) with a minus sign.
       both <- nzchar(x$name) && nzchar(y$name)
-      value <- if (prefix == "a") (if (both) -1 else 1) * x$value * y$value else -x$value * y$value
+      # Adding 0 turns a negative zero into 0.
+      value <- (if (prefix == "a") (if (both) -1 else 1) * x$value * y$value else -x$value * y$value) + 0
       sign <- if (prefix == "a") (if (both) "-" else "") else "-"
       source <- paste0(sign, paste(c(x$name, y$name)[nzchar(c(x$name, y$name))], collapse = " x "))
       key <- as.character(x$lag + y$lag)
@@ -635,11 +707,14 @@ pp_course_notation <- function(model) {
     } else notes <- c(notes, "The drift is a time trend in this model; the course equation below leaves it out.")
   }
   constant <- if (!is.null(mean_value)) mean_value * (1 - sum(a$Value)) else NULL
+  # Rounding noise of an estimate that is 0, compared with the size of the errors of the model.
+  if (!is.null(constant) && abs(constant) <= 1e-9 * sqrt(model$sigma2)) constant <- 0
   series <- if (seasonal_d > 0L) "W(t)" else switch(as.character(d), "0" = "D(t)", "1" = "U(t)", "2" = "V(t)", "W(t)")
   lagged <- function(k) sub("(t)", sprintf("(t-%d)", k), series, fixed = TRUE)
   number <- function(x) format(signif(abs(x), 6), scientific = FALSE, trim = TRUE)
   sign <- function(x) if (x < 0) "-" else "+"
-  terms <- c(if (!is.null(constant)) number(constant) else NULL,
+  # number() gives the size only. The sign of the constant stands in front of it without a space, as in -2 + e(t).
+  terms <- c(if (!is.null(constant)) paste0(if (constant < 0) "-" else "", number(constant)) else NULL,
     vapply(seq_len(nrow(a)), function(i) sprintf("%s %s %s", sign(a$Value[i]), number(a$Value[i]), lagged(a$lag[i])), character(1)),
     "+ e(t)",
     # The e(t-k) term is -b_k e(t-k), so its printed sign is the opposite of b_k.

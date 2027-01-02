@@ -34,7 +34,8 @@ star in the app, and **Added by Group 75** lists them with a way to check each.
 
 - Shared files: several uploads that all sections can use.
 - Compare methods: hides the last periods, forecasts them with each method and
-  ranks the methods by MAD.
+  ranks the methods by MAD. At most a third of the observations and never more
+  than 60 periods can be hidden. Season and settings come from the visible part.
 - 95% prediction interval: forecast +/- 1.96 x 1.25 x MAD, because 1.25 x MAD
   estimates the standard deviation of the errors. Box-Jenkins uses its own model.
 - Errors over time for Box-Jenkins models.
@@ -99,9 +100,13 @@ and the row order is used. CSV files may be UTF-8 or Windows-1254 (Turkish
 Excel); decimal commas in semicolon or tab files are detected unless a decimal
 mark is chosen. In Excel sheets the header row is found below title rows, and
 note rows below the table are reported instead of imported. Without a header row
-the columns are called Column A, Column B and the user chooses them. Numbers
-stored as text (30 or 10,5) are read as numbers when they are clear, and the page
-says so; codes such as 007 stay text. A total row at the end is left out and can
+the columns are called Column A, Column B and the user chooses them. When the
+first row could be either (Plant | 2000), it is kept as data and one button turns
+it into column names and back. Numbers
+stored as text (30 or 10,5) are read as numbers when they are clear, also next to
+number cells, and the page says so; an unclear one (1.500) is named with its cell.
+Codes such as 007 stay text, in CSV files too. Dates with a time keep their hours
+when one of them is wrong. A total row at the end is left out and can
 be added back with one button. Records with missing values stay in the table.
 With several worksheets, each section opens the first one that holds its data.
 Excel sheet selection and explicit CSV separator/decimal controls are available. Row order
@@ -129,7 +134,8 @@ converted, and seasonal factors are multiplied out), ACF/PACF, residual
 diagnostics and model-based prediction intervals.
 Weighted moving-average weights are entered by hand or found by a minimum-MSE
 search: non-negative weights summing to 1 for N up to 10, solved exactly by
-checking every set of non-zero weights.
+checking every set of non-zero weights. The weights on the page have six decimals
+and add up to 1, so they can be typed back.
 
 Errors follow the course definition, forecast minus actual (e = F - D).
 Box-Jenkins residuals are actual minus fitted, as in the model equations. Metrics include only the displayed evaluation
@@ -160,6 +166,8 @@ user checks the errors and the residual ACF and PACF.
 
 **Auto ARIMA** selects by AICc within the displayed bounds. Thorough search
 disables stepwise selection; both search modes disable likelihood approximation.
+At most 5 AR and MA terms are used in total. When the stepwise search chooses more,
+the thorough search runs instead and the page says so.
 Seasonal ARIMA search requires an explicit season length and its checkbox.
 Model assumptions, optimizer failures and remaining residual correlation should
 be reviewed; a small historical error alone does not establish forecast quality.
@@ -178,7 +186,7 @@ Overtime units cost the regular time cost plus the overtime premium.
 | Chase | Workforce follows net demand each period. Whole workers use the netting rule W = ceiling((net demand - carried stock) / (K x days)). |
 | Level | One workforce: the largest cumulative net demand to cumulative capacity ratio. |
 | Mixed | The workforce changes only in the selected periods. Each level is the smallest that covers cumulative net demand until the next change, after the stock carried in. |
-| Linear programming | Minimum cost plan with optional overtime, idle time and subcontracting limits. Compare plans shows it as set in step 3 and with idle time allowed. |
+| Linear programming | Minimum cost plan with optional overtime, idle time and subcontracting limits. Compare plans shows it exactly as set in step 3. A second row shows the resources that are off in step 3, when that is another plan. |
 | Transportation | Regular time, overtime and subcontracting of each period as sources: north-west corner, cheapest cell first and the verified minimum cost plan. |
 | Disaggregation | Square-root rule split among product families, with optional bounds. |
 
@@ -192,7 +200,10 @@ plan is shown next to the original.
 Open either module from the main menu and edit the example cells, or choose an
 Excel file whose worksheets are named Trips, Distances, Coordinates, Assignment
 costs and Relationships, or Factors, Site costs, Points and Candidates. Tables
-missing from the file keep the values on the page. Enter moves to the next row.
+missing from the file keep the values on the page. A table that the calculation
+could not use is refused with the reason. When a file has other departments than
+the page, the app first says which values would be deleted; one **Undo** brings all
+of them back. Enter moves to the next row.
 The From-to chart and CRAFT use the same trips, and an empty trip cell is 0.
 The results recalculate as the inputs change. Layout matrices use department
 names to match rows and columns across tables.
@@ -256,6 +267,25 @@ calculations with six worked examples from the course slides.
 planning table and the sign of the errors.
 
 ## Verification and structure
+
+One command runs every test, from a Bash shell:
+
+```bash
+bash tests/run_all.sh
+```
+
+It needs the R packages above with `quadprog`, Node.js and Playwright for the
+checks in a real browser. Install Playwright once:
+
+```bash
+cd tests/browser && npm install && npx playwright install chromium
+```
+
+The script reports versions, counts and failures, stops the local server and ends
+with an error when a test fails or something is missing. `--r-only` leaves the
+browser out. `RSCRIPT` names R when `Rscript` is not on the PATH. The tests run on a
+copy and do not change the project. `tests/run_findings_*.R` and
+`tests/browser/findings.test.js` hold the checks for findings B26 to B55.
 
 Run `Rscript --vanilla tests/run_tests.R` from the repository folder.
 The suite checks numerical reference cases, initialization, period validation,

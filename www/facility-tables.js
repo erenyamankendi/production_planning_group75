@@ -5,7 +5,7 @@
 
   const editors = [];
   const histories = new Map();
-  const reloads = new Map();
+  const reloads = new Set();
 
   function parseTable(text) {
     text = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
@@ -96,6 +96,9 @@
       this.locked = JSON.parse(data.locked);
       this.group = data.group || this.text.id;
       this.rows = parseTable(this.text.value);
+      // The last text that the page knew. A file or Reset changes the text without an input event.
+      this.saved = this.text.value;
+      this.text.addEventListener("input", () => { this.saved = this.text.value; });
       if (!histories.has(this.group)) histories.set(this.group, []);
       editors.push(this);
       this.grid.addEventListener("paste", event => this.paste(event));
@@ -520,25 +523,19 @@
       this.showStatus();
     }
     reload() {
-      if (this.grid.hidden || this.text.value === this.rows.map(row => row.map(csvField).join(",")).join("\n")) return;
-      histories.get(this.group).length = 0;
+      const content = text => JSON.stringify(parseTable(text) || text);
+      if (content(this.text.value) === content(this.saved)) { this.saved = this.text.value; return; }
+      // One file or Reset fills several tables, one after the other. R sends every table that changes, and one Undo
+      // brings all of them back.
+      if (!reloads.has(this.group)) {
+        this.remember(this.members.map(e => e.saved));
+        reloads.add(this.group);
+        setTimeout(() => reloads.delete(this.group), 100);
+      }
+      this.saved = this.text.value;
+      if (this.grid.hidden) return;
       if (!this.showGrid()) this.showText();
       this.members.forEach(e => { if (!e.grid.hidden) e.showStatus(); });
-      // One file or Reset fills several tables, one after the other. The tables it leaves out get the same names.
-      const loaded = reloads.get(this.group) || new Set();
-      if (!loaded.size) setTimeout(() => {
-        reloads.delete(this.group);
-        const lists = [...loaded].map(e => e.rows ? e.names().map(key).sort().join("\n") : null);
-        if (!this.linked || lists.some(list => list === null || list !== lists[0])) return;
-        const source = [...loaded][0], names = source.names();
-        if (names.some(n => !n) || new Set(names.map(key)).size < names.length) return;
-        this.members.filter(e => !loaded.has(e)).forEach(e => {
-          if (e.grid.hidden || e.names().map(key).sort().join("\n") === lists[0]) return;
-          e.arrange(names);
-          e.say("The " + e.rowNoun + "s now follow the loaded table.");
-        });
-      }, 100);
-      reloads.set(this.group, loaded.add(this));
     }
     showGrid() {
       const parsed = parseTable(this.text.value);

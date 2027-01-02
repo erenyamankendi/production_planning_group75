@@ -98,23 +98,34 @@ facility_swap_ui <- function(ns, id, title = "Try your own exchange") shiny::tag
     shiny::plotOutput(ns(id), height = "320px", click = ns(paste0(id, "_click"))))),
   shiny::actionButton(ns(paste0(id, "_back")), "Back to the start", class = "btn-sm"))
 
+# The department whose block holds the clicked point, or NA on empty ground. side is the width that is drawn. A point on a
+# shared wall belongs to the department that comes first in the table.
+facility_block_at <- function(x, y, positions, side) {
+  half <- side[rownames(positions)] / 2
+  inside <- abs(positions[, 1L] - x) <= half & abs(positions[, 2L] - y) <= half
+  rownames(positions)[which(inside)[1L]]
+}
+
 # start() returns the first positions, draw(positions, picked) the plot and describe(positions) the text above it.
-facility_swap_server <- function(input, output, session, id, start, draw, describe, reset = NULL, refuse = NULL) {
+# at(positions, x, y) names the clicked department. Without it the nearest centre is used, as the drawing shows labels only.
+facility_swap_server <- function(input, output, session, id, start, draw, describe, reset = NULL, refuse = NULL, at = NULL) {
   layout <- shiny::reactiveVal(NULL)
   picked <- shiny::reactiveVal(NULL)
   restart <- function() { layout(tryCatch(start(), error = function(e) NULL)); picked(NULL) }
   shiny::observe({ if (is.function(reset)) reset(); tryCatch(start(), error = function(e) NULL); shiny::isolate(restart()) })
   shiny::observeEvent(input[[paste0(id, "_back")]], restart())
   shiny::observeEvent(input[[paste0(id, "_click")]], {
-    at <- input[[paste0(id, "_click")]]
+    click <- input[[paste0(id, "_click")]]
     now <- layout()
-    shiny::req(now, at$x, at$y)
+    shiny::req(now, click$x, click$y)
     span <- function(range) max(abs(diff(unlist(range))), 1e-9)
-    near <- which.min(((now[, 1L] - at$x) / span(at$domain[c("left", "right")]))^2 + ((now[, 2L] - at$y) / span(at$domain[c("bottom", "top")]))^2)
+    chosen <- if (is.function(at)) at(now, click$x, click$y) else rownames(now)[which.min(
+      ((now[, 1L] - click$x) / span(click$domain[c("left", "right")]))^2 + ((now[, 2L] - click$y) / span(click$domain[c("bottom", "top")]))^2)]
+    if (is.na(chosen)) return()
     first <- picked()
-    if (is.null(first)) return(picked(rownames(now)[near]))
-    if (first != rownames(now)[near]) {
-      pair <- c(first, rownames(now)[near])
+    if (is.null(first)) return(picked(chosen))
+    if (first != chosen) {
+      pair <- c(first, chosen)
       reason <- if (is.function(refuse)) refuse(pair)
       if (!is.null(reason)) { picked(NULL); return(shiny::showNotification(reason, type = "warning")) }
       now[pair, ] <- now[rev(pair), ]
@@ -345,6 +356,7 @@ facility_layout_server <- function(id, library = NULL, reset = NULL) {
     output$corelap_steps <- shiny::renderTable(corelap()$steps[c("Step", "Department", "Reason")], digits = 0)
     own <- facility_swap_server(input, output, session, "corelap_swap", start = function() corelap()$positions, reset = reset,
       draw = function(positions, picked) facility_block_plot(positions, corelap()$letters, corelap()$side, corelap()$area, picked),
+      at = function(positions, x, y) facility_block_at(x, y, positions, corelap()$side),
       refuse = function(pair) {
         area <- corelap()$area
         if (!is.null(area) && !isTRUE(all.equal(area[[pair[1L]]], area[[pair[2L]]]))) sprintf(

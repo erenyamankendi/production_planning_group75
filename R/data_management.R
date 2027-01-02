@@ -45,29 +45,65 @@ pp_known_header <- function(labels) {
     "olasilik", "frekans", "department", "machine", "job", "site", "factor", "weight", "x", "y", "load", "area")
 }
 
-# Is the first row a record instead of column names? Every cell is then a number or a date (1 | 10), or a name that no
-# section knows stands before numbers (Jan | 10). Rows of names with numbers stay a header: a known name
-# (Department | 1 | 2), consecutive numbers or years (Line | 2024 | 2025), and a matrix with an empty corner.
-pp_row_has_values <- function(kinds, texts) {
+# Names of single periods, in English and Turkish: Jan, Ocak 2026, Monday, Q1, 2026 Q1, Week 1, W05, 3. hafta, Period 2.
+pp_period_value <- function(text) {
+  months <- paste("jan(uary)?", "feb(ruary)?", "mar(ch)?", "apr(il)?", "may", "june?", "july?", "aug(ust)?", "sept?(ember)?", "oct(ober)?",
+    "nov(ember)?", "dec(ember)?", "ocak?", "sub(at)?", "mart", "nis(an)?", "mayis", "haz(iran)?", "tem(muz)?", "agu(stos)?",
+    "eylul", "eyl", "ekim?", "kas(im)?", "ara(lik)?", sep = "|")
+  days <- paste("mon(day)?", "tue(sday)?", "wed(nesday)?", "thu(rsday)?", "fri(day)?", "sat(urday)?", "sun(day)?", "pazartesi", "pzt",
+    "sali?", "carsamba", "car", "persembe", "per", "cuma", "cum", "cumartesi", "cmt", "pazar", "paz", sep = "|")
+  word <- "quarter|week|period|day|month|year|hour|ceyrek|hafta|donem|gun|ay|yil|saat"
+  grepl(sprintf("^((%s)[0-9]{0,4}|[0-9]{2,4}(%s)|%s|([0-9]{2,4})?[qc][1-4]|[qc][1-4][0-9]{2,4}|([0-9]{4})?(w|wk|h)[0-9]{1,2}|(%s)[0-9]+|[0-9]+(%s))$",
+    months, months, days, word, word), ap_header_key(text))
+}
+
+# The shape of a label: digits become 9 and a single letter becomes A, so P1 and P2 or X and Y look alike.
+pp_label_form <- function(text) ifelse(grepl("^[[:alpha:]]$", text), "A", gsub("[0-9]+", "9", text))
+
+# What the first row of a table is, from its own cells and the rows below it (matrices of kinds and texts).
+# names: TRUE for column names, FALSE for a record. sure: FALSE when the row can be read both ways; it is then shown
+# to the user, who can switch it. A record is never used as column names without a notice.
+pp_first_row_role <- function(kinds, texts, below_kinds, below_texts) {
+  role <- function(names, sure) list(names = names, sure = sure)
   used <- kinds != "empty"
-  if (!any(used)) return(FALSE)
+  if (!any(used)) return(role(TRUE, TRUE))
   value <- kinds == "number" | kinds == "date" | (kinds == "text" & pp_value_text(texts))
-  if (all(value[used])) return(TRUE)
+  if (!any(value)) return(role(TRUE, TRUE)) # Period | Demand
+  # An empty corner above a filled first column belongs to the names of a matrix.
+  start <- which(used | colSums(below_kinds != "empty") > 0L)[1L]
+  if (!used[start]) return(role(TRUE, all(texts[value] %in% below_texts[, start])))
+  if (all(value[used])) return(role(FALSE, TRUE)) # 1 | 10
   names <- texts[used & !value]
-  if (!any(value) || any(pp_known_header(names)) || any(pp_code_column(names) & !grepl("[ 0-9]", names))) return(FALSE)
+  first <- which(used)[1L]
+  below <- below_texts[, first]
+  below <- below[nzchar(below)]
+  # A matrix repeats its column names in the first column: Department | 1 | 2 above the rows 1 and 2.
+  if (sum(value) > 1L && all(texts[value] %in% below)) return(role(TRUE, TRUE))
   numbers <- suppressWarnings(as.numeric(texts[value]))
-  year <- !is.na(numbers) & numbers %in% 1900:2100
-  !(all(year) || (length(numbers) > 1L && !anyNA(numbers) && all(diff(numbers) == 1)))
+  years <- !anyNA(numbers) && all(numbers %in% 1900:2100)
+  series <- length(numbers) > 1L && !anyNA(numbers) && (years || all(diff(numbers) == 1)) # Line | 2024 | 2025
+  # X, Y and T are also names of records, so one letter alone does not make a header.
+  known <- any(pp_known_header(names) & nchar(names) > 1L) || any(pp_code_column(names) & !grepl("[ 0-9]", names))
+  if (known) return(role(TRUE, series))
+  if (!value[first]) {
+    form <- pp_label_form(texts[first])
+    alike <- grepl("^A$|9", form) && mean(pp_label_form(below) == form) > 0.5
+    if (pp_period_value(texts[first]) || (length(below) && alike)) return(role(FALSE, TRUE)) # Jan | 2000, P1 | 2000
+  }
+  if (series && !(years && sum(below_kinds[, value] != "empty") > 0L &&
+      all(suppressWarnings(as.numeric(below_texts[, value][below_kinds[, value] != "empty"])) %in% 1900:2100))) return(role(TRUE, FALSE))
+  role(FALSE, FALSE)
 }
 
 # The header is an all-text row with at least two labels. A text row inside a table can look the same, so a row
 # under an earlier header counts as data when its cells are values typed as text (3 | 30), when the earlier row
 # holds known column names and this one does not, or when the columns hold numbers above it as they do below it.
 # Of the remaining rows, the one with the most values beneath its labels up to the next such row is the header.
-# Without one, the first non-empty row is used.
+# Without one, the first non-empty row is used. A sheet with one cell in every row has its own rule.
 pp_detect_header_row <- function(kinds, texts) {
   filled <- which(rowSums(kinds != "empty") > 0L)
   if (!length(filled)) return(NA_integer_)
+  if (all(rowSums(kinds != "empty") <= 1L)) return(pp_one_column_header(kinds, texts, filled))
   candidates <- which(rowSums(kinds == "text") >= 2L & rowSums(kinds == "number" | kinds == "date") == 0L)
   if (!length(candidates)) return(filled[1])
   value <- kinds == "number" | kinds == "date"
@@ -98,6 +134,22 @@ pp_detect_header_row <- function(kinds, texts) {
   if (filled[1] < candidates[1] && any(value[filled[1], ])) filled[1] else candidates[1]
 }
 
+# The header of a sheet with one cell in every row (Talep raporu, Demand, 16, 17, 20). It is a known column name with
+# most of the values below it, or else the last name above the first value. Another text between two values is a
+# wrong cell, and a list of numbers alone has no header.
+pp_one_column_header <- function(kinds, texts, filled) {
+  counted <- kinds == "number" | kinds == "date" | (kinds == "text" & pp_value_text(texts))
+  if (!any(counted)) return(filled[1L])
+  column <- which.max(colSums(counted))
+  values <- which(counted[, column])
+  names <- which(kinds[, column] == "text" & !counted[, column])
+  known <- names[pp_known_header(texts[names, column])]
+  known <- known[vapply(known, function(row) sum(values > row) > sum(values < row), logical(1))]
+  if (length(known)) return(tail(known, 1L))
+  names <- names[names < values[1L]]
+  if (length(names)) tail(names, 1L) else filled[1L]
+}
+
 # Columns that name things. Their values stay as they are written, so a code such as 007 keeps its zeros.
 pp_code_column <- function(name) {
   key <- ap_header_key(name)
@@ -105,18 +157,56 @@ pp_code_column <- function(name) {
     !grepl("cost|price|demand|rate|maliyet|fiyat|talep", key)
 }
 
+# A number typed as text, without leading zeros (30, 10.5, 10,5), and the ones that can mean 1.5 or 1500.
+pp_plain_number <- "^[+-]?(0|[1-9][0-9]*)([.,][0-9]+)?$"
+pp_unclear_number <- "^[+-]?[1-9][0-9]{0,2}[.,][0-9]{3}$"
+
+# The decimal mark that the numbers typed as text in one column use: "," or ".", or "" when they do not tell it
+# (only 1.500) or contradict each other (10,5 and 13.5). Whole numbers alone give ".".
+pp_number_mark <- function(values) {
+  values <- trimws(values[!is.na(values)])
+  marked <- values[grepl(pp_plain_number, values) & grepl("[.,]", values)]
+  if (!length(marked)) return(".")
+  comma <- grepl(",", marked, fixed = TRUE)
+  if (all(grepl(pp_unclear_number, marked)) || (any(comma) && !all(comma))) "" else if (all(comma)) "," else "."
+}
+
 # Numbers that Excel stores as text ("30"). Only a column where every filled cell is a plain number is changed.
-# 1.500 can mean 1.5 or 1500, so a column with such cells and no clearer one stays text.
-pp_text_numbers <- function(x) {
+# 1.500 can mean 1.5 or 1500, so a column with such cells and no clearer one stays text. The same with a comma.
+# numbers: the cells that Excel already stores as numbers, NA for the others. They say nothing about the mark of the
+# texts and are used as they are, so 12.5 next to the text 10,5 stays 12.5.
+pp_text_numbers <- function(x, numbers = NULL) {
   if (!is.character(x)) return(x)
-  values <- trimws(x[!is.na(x)])
-  # The same with a decimal comma (10,5). 1,500 can mean 1.5 or 1500, so one clearer cell is needed here as well.
-  if (any(grepl(",", values, fixed = TRUE)) && all(grepl("^[+-]?(0|[1-9][0-9]*)(,[0-9]+)?$", values)) &&
-      !all(grepl("^[+-]?([0-9]+|[1-9][0-9]{0,2},[0-9]{3})$", values))) return(structure(as.numeric(sub(",", ".", x, fixed = TRUE)), comma = TRUE))
-  if (!length(values) || !all(grepl("^[+-]?(0|[1-9][0-9]*)([.][0-9]+)?$", values))) return(x)
-  pointed <- grep(".", values, fixed = TRUE, value = TRUE)
-  if (length(pointed) && all(grepl("^[+-]?[1-9][0-9]{0,2}[.][0-9]{3}$", pointed))) return(x)
-  as.numeric(x)
+  real <- if (is.null(numbers)) rep(FALSE, length(x)) else !is.na(numbers)
+  values <- trimws(x[!is.na(x) & !real])
+  if (!length(values) || !all(grepl(pp_plain_number, values))) return(x)
+  mark <- pp_number_mark(values)
+  if (!nzchar(mark)) return(x)
+  out <- suppressWarnings(as.numeric(if (mark == ",") sub(",", ".", x, fixed = TRUE) else x))
+  out[real] <- numbers[real]
+  if (mark == ",") structure(out, comma = TRUE) else out
+}
+
+# The real numbers of a column of cells, NA for every other cell.
+pp_cell_numbers <- function(cells) vapply(cells, function(cell) {
+  if (is.numeric(cell) && length(cell) == 1L && !inherits(cell, c("Date", "POSIXt")) && is.finite(cell)) as.numeric(cell) else NA_real_
+}, numeric(1))
+
+# A cell typed by the user into a column of texts. The user types numbers with a decimal point, so 11.5 follows the
+# mark of its column and a typed 1.234 is written so that it stays clear.
+pp_typed_text <- function(x, row, text) {
+  text <- trimws(text)
+  if (!grepl("^[+-]?(0|[1-9][0-9]*)([.][0-9]+)?$", text)) return(text)
+  if (grepl(pp_unclear_number, text)) text <- paste0(text, "0")
+  if (pp_number_mark(x[-row]) == ",") sub(".", ",", text, fixed = TRUE) else text
+}
+# The column after an edit: numbers once every cell is clear. `unclear` says that the file did not tell its decimal
+# mark, so a number typed later does not decide for the cells of the file.
+pp_edited_column <- function(x, name, unclear = FALSE) {
+  if (!is.character(x) || pp_code_column(name) || (unclear && any(grepl(pp_unclear_number, trimws(x[!is.na(x)]))))) return(x)
+  out <- pp_text_numbers(x)
+  attr(out, "comma") <- NULL
+  out
 }
 
 pp_simplify_cells <- function(cells) {
@@ -132,14 +222,20 @@ pp_simplify_cells <- function(cells) {
     out[present] <- as.POSIXct(vapply(values, as.numeric, numeric(1)), origin = "1970-01-01", tz = "UTC")
     return(out)
   }
+  # Dates beside other cells become text. When one of them has a time, all keep it, so 21:00 is not reduced to its day.
+  times <- vapply(values, function(x) if (inherits(x, "POSIXt")) round(as.numeric(x)) else NA_real_, numeric(1))
+  form <- if (any(times %% 86400 != 0, na.rm = TRUE)) if (any(times %% 60 != 0, na.rm = TRUE)) "%Y-%m-%d %H:%M:%S" else "%Y-%m-%d %H:%M" else "%Y-%m-%d"
   out <- rep(NA_character_, length(cells))
-  out[present] <- vapply(values, function(x) {
-    if (inherits(x, "POSIXt")) format(x, "%Y-%m-%d", tz = "UTC") else if (is.numeric(x)) format(x, digits = 15) else trimws(as.character(x))
+  out[present] <- vapply(seq_along(values), function(i) {
+    x <- values[[i]]
+    if (!is.na(times[i])) format(as.POSIXct(times[i], origin = "1970-01-01", tz = "UTC"), form, tz = "UTC")
+    else if (is.numeric(x)) format(x, digits = 15) else trimws(as.character(x))
   }, character(1))
   out
 }
 
-pp_read_excel_table <- function(path, sheet, text_numbers = FALSE, keep_summary = FALSE) {
+# first_row: "auto", or the user's choice "names" or "data" for a first row that can be read both ways.
+pp_read_excel_table <- function(path, sheet, text_numbers = FALSE, keep_summary = FALSE, first_row = "auto") {
   # The reader's own message names a temporary file on the server, so a damaged file gets a plain one.
   if (inherits(tryCatch(readxl::excel_sheets(path), error = identity), "error")) {
     pp_stop("This Excel file could not be opened. Open it in Excel, save it again as .xlsx and upload it.")
@@ -147,7 +243,7 @@ pp_read_excel_table <- function(path, sheet, text_numbers = FALSE, keep_summary 
   raw <- readxl::read_excel(path, sheet = sheet, col_names = FALSE, col_types = "list",
                             range = readxl::cell_limits(c(1L, 1L), c(NA_integer_, NA_integer_)),
                             .name_repair = "minimal")
-  pp_table_from_cells(raw, text_numbers, keep_summary)
+  pp_table_from_cells(raw, text_numbers, keep_summary, first_row)
 }
 
 # Names of rows that add up or average the rows above them. A year may follow after a space (Total 2026). Any other
@@ -194,17 +290,29 @@ pp_row_text <- function(cells) paste(cells[!is.na(cells) & nzchar(cells)], colla
 # Rows that were found but not imported, shown to the user by pp_left_out_server().
 pp_left_out <- function(rows, texts, kind) data.frame(row = as.integer(rows), text = as.character(texts), kind = rep(kind, length(rows)), stringsAsFactors = FALSE)
 
+# The first row with its role, for the reader and for the notice. choice is "auto", "names" or "data".
+pp_first_row <- function(kinds, texts, below_kinds, below_texts, row, choice = "auto") {
+  role <- pp_first_row_role(kinds, texts, below_kinds, below_texts)
+  # The row can serve as column names when its names are complete and differ.
+  cells <- texts[kinds != "empty"]
+  usable <- length(cells) > 0L && !anyDuplicated(cells) && nrow(below_kinds) > 0L && any(below_kinds != "empty")
+  if (choice == "data") role$names <- FALSE
+  if (choice == "names" && usable) role$names <- TRUE
+  c(role, list(row = row, text = pp_row_text(texts), usable = usable, chosen = choice != "auto"))
+}
+
 # Table from the cells of a worksheet (a list of columns, each a list of cells).
 # text_numbers = TRUE also reads numbers stored as text, except in columns of codes and names.
-# keep_summary = TRUE keeps a total row at the end as data.
-pp_table_from_cells <- function(raw, text_numbers = FALSE, keep_summary = FALSE) {
+# keep_summary = TRUE keeps a total row at the end as data. first_row is explained at pp_read_excel_table().
+pp_table_from_cells <- function(raw, text_numbers = FALSE, keep_summary = FALSE, first_row = "auto") {
   if (!nrow(raw) || !ncol(raw)) pp_stop("The worksheet is empty.")
   kinds <- pp_cell_kinds(raw)
   texts <- pp_cell_texts(raw)
   header <- pp_detect_header_row(kinds, texts)
   if (is.na(header)) pp_stop("The worksheet is empty.")
-  first_column <- which(colSums(kinds != "empty") > 0L)[1L]
-  no_header <- kinds[header, first_column] != "empty" && pp_row_has_values(kinds[header, ], texts[header, ])
+  first <- pp_first_row(kinds[header, ], texts[header, ], kinds[-seq_len(header), , drop = FALSE], texts[-seq_len(header), , drop = FALSE],
+    header, first_row)
+  no_header <- !first$names
   body_rows <- if (no_header) header:nrow(raw) else if (header < nrow(raw)) (header + 1L):nrow(raw) else integer()
   labels <- vapply(raw[header, ], function(cell) {
     cell <- cell[[1]]
@@ -272,16 +380,32 @@ pp_table_from_cells <- function(raw, text_numbers = FALSE, keep_summary = FALSE)
   data <- as.data.frame(stats::setNames(data, labels), check.names = FALSE, stringsAsFactors = FALSE)
   if (text_numbers) {
     was_text <- vapply(data, is.character, logical(1))
+    unclear <- character()
     for (j in which(was_text & !pp_code_column(labels))) {
-      data[[j]] <- pp_text_numbers(data[[j]])
+      numbers <- pp_cell_numbers(raw[[which(keep)[j]]][body_rows])
+      texts_only <- data[[j]][is.na(numbers)]
+      data[[j]] <- pp_text_numbers(data[[j]], numbers)
       if (isTRUE(attr(data[[j]], "comma"))) { attr(data[[j]], "comma") <- NULL; attr(data, "pp_decimal") <- "," }
+      if (!is.character(data[[j]])) next
+      # Still text because of a wrong cell. The real numbers follow the mark of the texts, so the column becomes
+      # numbers once the cell is corrected.
+      mark <- pp_number_mark(texts_only)
+      if (mark == ",") data[[j]][!is.na(numbers)] <- sub(".", ",", data[[j]][!is.na(numbers)], fixed = TRUE)
+      filled <- texts_only[!is.na(texts_only)]
+      if (mark == "" && mean(grepl(pp_plain_number, trimws(filled))) > 0.5) unclear <- c(unclear, names(data)[j])
     }
     attr(data, "pp_text_numbers") <- names(data)[was_text & vapply(data, is.numeric, logical(1))]
+    attr(data, "pp_unclear") <- unclear
   }
   # Rows with numbers above the header are not read, so the user is told about them.
   attr(data, "pp_skipped_rows") <- which(rowSums(kinds[seq_len(header - 1L), , drop = FALSE] == "number") > 0L)
   attr(data, "pp_header_row") <- if (!no_header) header
   attr(data, "pp_no_header") <- no_header
+  attr(data, "pp_first_row") <- first
+  # Text above the column names, such as the title of a report.
+  titles <- which(rowSums(kinds[seq_len(header - 1L), , drop = FALSE] != "empty") > 0L)
+  titles <- setdiff(titles, attr(data, "pp_skipped_rows"))
+  attr(data, "pp_titles") <- pp_left_out(titles, vapply(titles, function(row) pp_row_text(texts[row, ]), character(1)), "title")
   # Where each value stands in the worksheet, so a message can name the cell.
   attr(data, "pp_rows") <- body_rows
   attr(data, "pp_letters") <- stats::setNames(letters, names(data))
@@ -314,13 +438,14 @@ pp_csv_lines <- function(path) {
   lines
 }
 
-# read.table on the decoded lines. A parser warning or error means rows were merged or dropped, so the import stops.
-pp_read_csv_table <- function(lines, separator, ..., header = TRUE) {
+# read.table on the decoded lines, with every cell as text: pp_csv_types() finds the number columns afterwards.
+# A parser warning or error means rows were merged or dropped, so the import stops.
+pp_read_csv_table <- function(lines, separator, ..., first_row = "auto", header = TRUE) {
   problem <- function(condition) pp_stop(sprintf(
     "The CSV file could not be read completely (%s). Check for an unclosed quotation mark or rows with a different number of columns.",
     conditionMessage(condition)))
   data <- tryCatch(utils::read.table(text = lines, header = header, sep = separator, quote = '"', comment.char = "",
-                             check.names = FALSE, stringsAsFactors = FALSE, ...),
+                             check.names = FALSE, stringsAsFactors = FALSE, colClasses = "character", ...),
            warning = problem, error = problem)
   if (!header) {
     names(data) <- paste("Column", pp_excel_column_letter(seq_along(data)))
@@ -328,22 +453,53 @@ pp_read_csv_table <- function(lines, separator, ..., header = TRUE) {
     return(data)
   }
   labels <- trimws(names(data))
-  kinds <- ifelse(is.na(labels) | !nzchar(labels), "empty", "text")
-  if (length(labels) && kinds[1L] != "empty" && pp_row_has_values(kinds, labels)) pp_read_csv_table(lines, separator, ..., header = FALSE) else data
+  labels[is.na(labels)] <- ""
+  cells <- matrix(trimws(unlist(data, use.names = FALSE)), nrow = nrow(data), ncol = ncol(data))
+  cells[is.na(cells)] <- ""
+  kind <- function(text) ifelse(nzchar(text), "text", "empty")
+  first <- pp_first_row(kind(labels), labels, structure(kind(cells), dim = dim(cells)), cells, 1L, first_row)
+  if (!first$names) data <- pp_read_csv_table(lines, separator, ..., header = FALSE)
+  attr(data, "pp_first_row") <- first
+  data
 }
 
-# Leaves a total row at the end of a CSV table out and types the columns again without it.
-pp_csv_summary <- function(data, mark = ".", keep_summary = FALSE) {
+# The columns of a CSV read as text, with numbers where the whole column holds numbers. A CSV has no cell types, so
+# the text decides: 007 and 12345678901234567 would change as numbers, and so would 1.10 or T in a column of codes.
+# Such columns stay text. A column of measures (Demand 010) is always read as numbers.
+# first_is_code = TRUE: the first column names things whatever it is called, as in the tables of the facility sections.
+pp_csv_types <- function(data, mark = ".", first_is_code = FALSE) {
+  measure <- grepl("demand|talep|cost|maliyet|price|fiyat|rate|quantity|qty|miktar|sales|satis|forecast|tahmin|hour|saat|days|gun|load|weight|area|volume|stock|stok|labour|labor|rent|distance|frequency|probability",
+    ap_header_key(names(data)))
+  # Item A can also be a series, so only names that are codes for certain keep forms such as 1.10.
+  code <- grepl("(code|kod|kodu|sku|id|no)$", ap_header_key(names(data))) | (first_is_code & seq_along(data) == 1L) |
+    ap_header_key(names(data)) %in% c(inv_header_names$code, "department", "machine", "site", "factor", "job", "bolum", "makine")
+  zeros <- character()
+  for (j in seq_along(data)) {
+    text <- trimws(data[[j]])
+    filled <- text[!is.na(text) & nzchar(text)]
+    typed <- utils::type.convert(data[[j]], as.is = TRUE, dec = mark, na.strings = character())
+    if (length(filled) && !is.character(typed)) {
+      padded <- any(grepl("^[+-]?0[0-9]", filled))
+      kept <- if (code[j]) !identical(as.character(typed)[!is.na(typed)], filled) else
+        !measure[j] && (padded || any(grepl("^[+-]?[0-9]{16,}$", filled)))
+      if (kept) { if (padded) zeros <- c(zeros, names(data)[j]); next }
+    }
+    data[[j]] <- typed
+  }
+  attr(data, "pp_zero_codes") <- zeros
+  data
+}
+
+# Leaves a total row at the end of a CSV table out. The columns still hold text here.
+pp_csv_summary <- function(data, keep_summary = FALSE) {
   no_header <- isTRUE(attr(data, "pp_no_header"))
   cells <- as.matrix(as.data.frame(lapply(data, function(x) trimws(as.character(x))), stringsAsFactors = FALSE))
   cells[is.na(cells)] <- ""
   rows <- pp_summary_rows(apply(cells, 1L, function(row) c(row[nzchar(row)], "")[1L]))
   left <- pp_left_out(rows + !no_header, apply(cells[rows, , drop = FALSE], 1L, pp_row_text), "summary")
-  if (length(rows) && !keep_summary) {
-    text <- vapply(data, is.character, logical(1))
-    data <- data[seq_len(rows[1L] - 1L), , drop = FALSE]
-    if (!is.null(mark)) data[text] <- lapply(data[text], utils::type.convert, as.is = TRUE, dec = mark)
-  }
+  first <- attr(data, "pp_first_row")
+  if (length(rows) && !keep_summary) data <- data[seq_len(rows[1L] - 1L), , drop = FALSE]
+  attr(data, "pp_first_row") <- first
   attr(data, "pp_left_out") <- left
   attr(data, "pp_no_header") <- no_header
   attr(data, "pp_summary_kept") <- keep_summary
@@ -351,21 +507,31 @@ pp_csv_summary <- function(data, mark = ".", keep_summary = FALSE) {
 }
 
 # Shows the rows of a file that were not imported and lets the user keep a total row as data. key() names the
-# file and worksheet, data() is the table as it was read. Returns TRUE while the total row is kept.
+# file and worksheet, data() is the table as it was read. Returns TRUE while the total row is kept. The attribute
+# "first_row" gives the user's choice for a first row that can be read both ways, for the first_row argument of the readers.
 pp_left_out_server <- function(input, output, session, key, data, id = "left_out") {
   kept <- shiny::reactiveVal(character())
+  roles <- shiny::reactiveVal(list())
   button <- paste0(id, "_summary")
+  switch_row <- paste0(id, "_first_row")
   output[[id]] <- shiny::renderUI({
     table <- tryCatch(data(), error = function(e) NULL)
     left <- attr(table, "pp_left_out")
     no_header <- isTRUE(attr(table, "pp_no_header"))
-    if (!no_header && (is.null(left) || !nrow(left))) return(NULL)
+    first <- attr(table, "pp_first_row")
+    titles <- attr(table, "pp_titles")
+    doubtful <- !no_header && length(first) && (!first$sure || first$chosen)
+    if (!no_header && !doubtful && (is.null(left) || !nrow(left)) && (is.null(titles) || !nrow(titles))) return(NULL)
     describe <- function(rows) paste(sprintf("row %d (%s)", rows$row, rows$text), collapse = ", ")
     summary <- left[left$kind == "summary", , drop = FALSE]
     notes <- left[left$kind == "note", , drop = FALSE]
     shiny::tagList(
       if (no_header) shiny::div(class = "alert alert-warning", paste("The first row holds values, so this table has no column names. Every row is read as data and the",
-        "columns are called Column A, Column B. Choose the columns to use, or add a header row such as Period | Demand to the file.")),
+        "columns are called Column A, Column B. Choose the columns to use, or add a header row such as Period | Demand to the file."),
+        if (isTRUE(first$usable)) shiny::actionButton(session$ns(switch_row), sprintf("Use row %d as column names", first$row), class = "btn-sm")),
+      if (doubtful) shiny::div(class = "alert alert-warning", sprintf("Row %d gives the column names: %s. ", first$row, first$text),
+        shiny::actionButton(session$ns(switch_row), "Read it as data", class = "btn-sm")),
+      if (length(titles) && nrow(titles)) shiny::p(class = "help-block", sprintf("Not imported, because it stands above the column names: %s.", describe(titles))),
       if (length(summary) && nrow(summary)) {
         used <- isTRUE(attr(table, "pp_summary_kept"))
         shiny::div(class = "alert alert-warning", sprintf(if (used) "A total is used as data: %s. " else "Not imported, because it looks like a total: %s. ", describe(summary)),
@@ -377,7 +543,14 @@ pp_left_out_server <- function(input, output, session, key, data, id = "left_out
     current <- kept()
     kept(if (key() %in% current) setdiff(current, key()) else c(current, key()))
   })
-  shiny::reactive(key() %in% kept())
+  shiny::observeEvent(input[[switch_row]], {
+    first <- attr(tryCatch(data(), error = function(e) NULL), "pp_first_row")
+    if (!length(first)) return()
+    current <- roles()
+    current[[key()]] <- if (first$names) "data" else "names"
+    roles(current)
+  })
+  structure(shiny::reactive(key() %in% kept()), first_row = shiny::reactive(roles()[[key()]] %||% "auto"))
 }
 
 # A text column whose values are all numbers and at least one is written with a decimal comma (10,5).
@@ -386,11 +559,12 @@ pp_comma_numbers <- function(x) {
   length(values) > 0L && all(grepl("^[+-]?[0-9]+(,[0-9]+)?$", values)) && any(grepl(",", values, fixed = TRUE))
 }
 
-pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", decimal = "auto", text_numbers = TRUE, keep_summary = FALSE) {
+pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", decimal = "auto", text_numbers = TRUE, keep_summary = FALSE,
+                            first_row = "auto", first_is_code = FALSE) {
   extension <- tolower(tools::file_ext(filename))
   if (extension == "xlsx") {
     if (!requireNamespace("readxl", quietly = TRUE)) pp_stop("The readxl package is required for Excel files.")
-    data <- pp_read_excel_table(path, sheet, text_numbers, keep_summary)
+    data <- pp_read_excel_table(path, sheet, text_numbers, keep_summary, first_row)
   } else if (extension == "csv") {
     if (!decimal %in% c("auto", ".", ",")) pp_stop("Select a decimal mark.")
     lines <- pp_csv_lines(path)
@@ -410,7 +584,8 @@ pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", de
     if (separator == "tab") separator <- "\t"
     if (!separator %in% c(",", ";", "\t")) pp_stop("Select a supported CSV separator.")
     if (separator == decimal) pp_stop("The CSV separator and decimal mark must be different.")
-    read <- function(mark) pp_read_csv_table(lines, separator, dec = mark, na.strings = c("", "NA", "NaN"), fill = FALSE)
+    text <- pp_csv_summary(pp_read_csv_table(lines, separator, na.strings = c("", "NA", "NaN"), fill = FALSE, first_row = first_row), keep_summary)
+    read <- function(mark) pp_csv_types(text, mark, first_is_code)
     mark <- if (decimal == ",") "," else "."
     data <- read(mark)
     # Detect automatically: semicolon and tab files whose text columns hold numbers such as 10,5 use the decimal
@@ -424,18 +599,23 @@ pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", de
         if (all(after[before]) && sum(after) > sum(before)) { data <- comma; mark <- "," }
       }
     }
-    data <- pp_csv_summary(data, mark, keep_summary)
     attr(data, "pp_decimal") <- mark
   } else pp_stop("Upload an .xlsx or .csv file.")
   if (!ncol(data)) pp_stop("The file contains no columns.")
+  # A table of names often has an empty corner. Excel files name such a column after its letter, too.
+  if (first_is_code && !nzchar(trimws(names(data)[1L]))) names(data)[1L] <- "Column A"
   if (anyNA(names(data)) || any(!nzchar(trimws(names(data)))) || anyDuplicated(names(data))) {
     pp_stop("Column names must be non-empty and unique. Correct the file headers.")
   }
   if (!nrow(data)) pp_stop("The file has column names but no data rows.")
   numeric_columns <- vapply(data, function(x) is.numeric(x) && !inherits(x, c("Date", "POSIXt")) && any(is.finite(x)), logical(1))
   # A column of numbers with a few wrong cells is let in, so the module can name the cell to correct.
-  if (!any(numeric_columns) && is.null(pp_wrong_number(data))) {
+  if (!any(numeric_columns) && is.null(pp_wrong_number(data)) && !length(attr(data, "pp_unclear"))) {
     where <- if (extension == "xlsx" && length(sheet)) sprintf("Worksheet '%s'", sheet) else "The file"
+    zeros <- attr(data, "pp_zero_codes")
+    if (length(zeros)) pp_stop(sprintf(paste("%s has no numeric data column. Column %s holds numbers with leading zeros (such as %s), so it is read as codes.",
+      "If these are quantities, write them without the zeros or name the column Demand."), where, zeros[1L],
+      grep("^[+-]?0[0-9]", data[[zeros[1L]]], value = TRUE)[1L]))
     pp_stop(sprintf(paste("%s has no numeric data column (found: %s). It looks like a calculation template, not a time series.",
                           "Load a table with one row per period, for example Period | Demand. If the values come from formulas, save the file in Excel first."),
                     where, paste(utils::head(names(data), 4L), collapse = ", ")))
@@ -447,8 +627,16 @@ pp_read_dataset <- function(path, filename, sheet = NULL, separator = "auto", de
 # day-first dates with dots (31.01.2026), as Turkish Excel writes them to CSV files.
 # Returns NULL for any other text; invalid dates in a recognised layout become NA.
 # When more than half of the values share one of the date forms, the others are invalid dates (NA), so one wrong
-# cell in a date column is named instead of turning the whole column into labels.
-pp_date_forms <- c("%Y-%m-%d" = "^\\d{4}([-/])\\d{2}\\1\\d{2}$", "%Y-%m" = "^\\d{4}-\\d{2}$", "%d.%m.%Y" = "^\\d{1,2}\\.\\d{1,2}\\.\\d{4}$")
+# cell in a date column is named instead of turning the whole column into labels. Times (2026-01-31 21:00) are read
+# in UTC, as Excel times are, and give date-times.
+pp_date_forms <- c("%Y-%m-%d" = "^\\d{4}([-/])\\d{2}\\1\\d{2}$", "%Y-%m" = "^\\d{4}-\\d{2}$", "%d.%m.%Y" = "^\\d{1,2}\\.\\d{1,2}\\.\\d{4}$",
+  "%Y-%m-%d %H:%M" = "^\\d{4}([-/])\\d{2}\\1\\d{2}[ T]\\d{1,2}:\\d{2}(:\\d{2})?(Z)?$")
+pp_read_time <- function(text) {
+  text <- sub("Z$", "", sub("T", " ", gsub("/", "-", trimws(text), fixed = TRUE), fixed = TRUE))
+  short <- grepl("^[^:]*:[^:]*$", text)
+  text[short] <- paste0(text[short], ":00")
+  as.POSIXct(strptime(text, "%Y-%m-%d %H:%M:%S", tz = "UTC"))
+}
 pp_text_dates <- function(values) {
   if (!is.character(values)) return(NULL)
   text <- trimws(values)
@@ -456,6 +644,7 @@ pp_text_dates <- function(values) {
   for (form in names(pp_date_forms)) {
     if (sum(grepl(pp_date_forms[[form]], present)) <= length(present) / 2) next
     text[!grepl(pp_date_forms[[form]], text)] <- NA
+    if (form == "%Y-%m-%d %H:%M") return(pp_read_time(text))
     if (form == "%Y-%m") return(as.Date(ifelse(is.na(text), NA, paste0(text, "-01")), format = "%Y-%m-%d"))
     return(as.Date(gsub("/", "-", text, fixed = TRUE), format = form))
   }
@@ -464,15 +653,22 @@ pp_text_dates <- function(values) {
 
 # labels: one per row plus the next period. future: labels of the next `ahead` periods (the first is the
 # same next-period label), used for forecasts several periods ahead.
+# A message about single rows carries their numbers, so the data box can add the cells of the worksheet.
+pp_row_stop <- function(message, rows, kind = "pp_row_error") stop(structure(class = c(kind, "pp_row_error", "error", "condition"),
+  list(message = message, call = NULL, rows = rows)))
 pp_index <- function(values, n, unit = "period", ahead = 1L) {
-  if (is.null(values)) return(list(labels = as.character(seq_len(n + 1L)), future = as.character(n + seq_len(ahead)),
+  if (is.null(values) || !n) return(list(labels = as.character(seq_len(n + 1L)), future = as.character(n + seq_len(ahead)),
                                   order = seq_len(n), note = "Row order is used as the period order."))
-  if (length(values) != n || anyNA(values)) pp_stop("The period column contains missing values.")
+  if (length(values) != n) pp_stop(sprintf("The period column has %d values for %d observations.", length(values), n))
+  missing <- which(is.na(values) | (is.character(values) & !nzchar(trimws(values))))
+  if (length(missing)) pp_row_stop(sprintf("The period is missing in %s. Enter it, or choose 'Use row order'.", pp_row_list(missing)), missing, "pp_missing_period")
+  note <- ""
   parsed <- pp_text_dates(values)
+  digits <- is.character(values) && all(grepl("^[0-9]{1,15}$", trimws(values)))
   if (!is.null(parsed)) {
     bad <- which(is.na(parsed))
-    if (length(bad)) pp_stop(sprintf("The period column contains an invalid calendar date in row %d (%s). Write it like the other rows (%s), or choose 'Use row order'.",
-      bad[1], values[bad[1]], values[!is.na(parsed)][1]))
+    if (length(bad)) pp_row_stop(sprintf("The period column contains an invalid calendar date in row %d (%s). Write it like the other rows (%s), or choose 'Use row order'.",
+      bad[1], values[bad[1]], values[!is.na(parsed)][1]), bad[1])
     values <- parsed
   }
   if (inherits(values, c("Date", "POSIXt"))) {
@@ -495,17 +691,20 @@ pp_index <- function(values, n, unit = "period", ahead = 1L) {
       label_of <- function(i) format(as.POSIXct(i, origin = "1970-01-01", tz = "UTC"), pattern, tz = "UTC")
       labels <- if (inherits(values, "POSIXt") && unit == "hour") format(values, "%Y-%m-%d %H:%M") else format(values, "%Y-%m-%d")
     }
-  } else if (is.numeric(values)) {
-    if (any(!is.finite(values))) pp_stop("The period column must contain finite numbers, dates or text labels.")
+  } else if (is.numeric(values) || digits) {
+    if (!digits && any(!is.finite(values))) pp_row_stop("The period column must contain finite numbers, dates or text labels.", which(!is.finite(values)))
     index <- as.numeric(values)
-    labels <- as.character(values)
+    # Numbers stored as text (001, 002) keep their labels and are checked like numbers.
+    labels <- if (digits) trimws(values) else as.character(values)
+    if (digits) note <- "The periods are numbers stored as text. Their numeric order is used and the labels stay as written."
     # The step is the most frequent spacing (the smaller one on a tie), so one missing period does not shift it.
     step <- if (n >= 2L) {
       gaps <- signif(diff(sort(index)), 10)
       counts <- tabulate(match(gaps, unique(gaps)))
       min(unique(gaps)[counts == max(counts)])
     } else 1
-    label_of <- function(i) as.character(i)
+    width <- if (digits && any(grepl("^0[0-9]", labels))) max(nchar(labels)) else 0L
+    label_of <- function(i) if (width) formatC(i, width = width, format = "d", flag = "0", big.mark = "") else as.character(i)
   } else {
     # Any other text (Jan-49, 2020 W05, Week 1): the labels are shown as they are and the rows define the order.
     labels <- trimws(as.character(values))
@@ -515,33 +714,39 @@ pp_index <- function(values, n, unit = "period", ahead = 1L) {
     numbers <- suppressWarnings(as.numeric(labels))
     if (sum(!is.na(numbers)) > n / 2) {
       repeated <- which(duplicated(numbers) & !is.na(numbers))
-      if (length(repeated)) pp_stop(sprintf(paste("Duplicate periods were found: %s appears in rows %d and %d. Resolve duplicates before forecasting,",
-        "or choose 'Use row order' if this column is not a unique period index."), labels[repeated[1]], match(numbers[repeated[1]], numbers), repeated[1]))
-      note <- sprintf("Row %d of the period column holds text (%s) between numbers. %s", which(is.na(numbers))[1], labels[is.na(numbers)][1], note)
+      if (length(repeated)) pp_row_stop(sprintf(paste("Duplicate periods were found: %s appears in rows %d and %d. Resolve duplicates before forecasting,",
+        "or choose 'Use row order' if this column is not a unique period index."), labels[repeated[1]], match(numbers[repeated[1]], numbers), repeated[1]),
+        c(match(numbers[repeated[1]], numbers), repeated[1]))
+      if (anyNA(numbers)) note <- sprintf("Row %d of the period column holds text (%s) between numbers. %s", which(is.na(numbers))[1], labels[is.na(numbers)][1], note)
     }
     future <- c(paste("After", last), if (ahead > 1L) sprintf("After %s (+%d)", last, seq.int(2L, ahead)))
     return(list(labels = c(labels, future[1]), future = future, order = seq_len(n),
                 note = note))
   }
   repeated <- anyDuplicated(index)
-  if (repeated) pp_stop(sprintf(paste("Duplicate periods were found: %s appears in rows %d and %d. Resolve duplicates before forecasting,",
+  if (repeated) pp_row_stop(sprintf(paste("Duplicate periods were found: %s appears in rows %d and %d. Resolve duplicates before forecasting,",
                                       "or choose 'Use row order' if this column is not a unique period index."),
-                                labels[repeated], match(index[repeated], index), repeated))
+                                labels[repeated], match(index[repeated], index), repeated), c(match(index[repeated], index), repeated))
   ordering <- order(index)
   if (!identical(ordering, seq_len(n))) {
     down <- which(diff(index) < 0)[1]
-    pp_stop(sprintf(paste("Periods are not in ascending order: row %d (%s) comes after %s. Use 'Sort by period' if the rows",
+    pp_row_stop(sprintf(paste("Periods are not in ascending order: row %d (%s) comes after %s. Use 'Sort by period' if the rows",
                           "are shuffled, or 'Use row order' if this column restarts (for example a month number in each new year)."),
-                    down + 1L, labels[down + 1L], labels[down]))
+                    down + 1L, labels[down + 1L], labels[down]), down + 1L)
   }
   if (n >= 2L) {
     gap <- which(abs(diff(index) - step) > max(1e-8, abs(step) * 1e-7))
-    if (length(gap)) pp_stop(sprintf(paste("The periods are irregular or one is missing: row %d is %s, but %s was expected after %s.",
+    if (length(gap)) pp_row_stop(sprintf(paste("The periods are irregular or one is missing: row %d is %s, but %s was expected after %s.",
                                            "Correct the row or add the missing period."),
-                                     gap[1] + 1L, labels[gap[1] + 1L], label_of(index[gap[1]] + step), labels[gap[1]]))
+                                     gap[1] + 1L, labels[gap[1] + 1L], label_of(index[gap[1]] + step), labels[gap[1]]), gap[1] + 1L)
   }
   future <- label_of(tail(index, 1L) + step * seq_len(ahead))
-  list(labels = c(labels, future[1]), future = future, order = ordering, note = "")
+  list(labels = c(labels, future[1]), future = future, order = ordering, note = note)
+}
+pp_row_list <- function(rows) {
+  shown <- utils::head(rows, 12L)
+  if (length(rows) == 1L) return(paste("row", rows))
+  paste0("rows ", paste(utils::head(shown, -1L), collapse = ", "), if (length(rows) > length(shown)) paste0(", ", tail(shown, 1L), " and more") else paste(" and", tail(shown, 1L)))
 }
 
 pp_is_date_like <- function(values) {
@@ -627,13 +832,15 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
     file_sheet <- worksheet$sheet
     file_key <- shiny::reactive(if (is.null(source_file())) "manual" else paste(c(source_file()$datapath, file_sheet()), collapse = "|"))
     keep_summary <- pp_left_out_server(input, output, session, file_key,
-      function() structure(list(), pp_no_header = rv$source$no_header, pp_left_out = rv$source$left_out, pp_summary_kept = rv$source$summary_kept))
+      function() structure(list(), pp_no_header = rv$source$no_header, pp_left_out = rv$source$left_out, pp_summary_kept = rv$source$summary_kept,
+        pp_first_row = rv$source$first_row, pp_titles = rv$source$titles))
+    first_row <- attr(keep_summary, "first_row")
     upload_key <- shiny::reactive({
       file <- source_file()
       if (is.null(file)) return(NULL)
       if (tolower(tools::file_ext(file$name)) == "xlsx") {
-        list(file$datapath, file_sheet(), keep_summary())
-      } else list(file$datapath, input$separator, input$decimal, keep_summary())
+        list(file$datapath, file_sheet(), keep_summary(), first_row())
+      } else list(file$datapath, input$separator, input$decimal, keep_summary(), first_row())
     })
     # Edited rows of every file, so switching between files does not lose them.
     edited <- list()
@@ -691,7 +898,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       result <- if (!is.null(known)) known$data
         else if (is.null(file)) data.frame(Period = numeric(), Demand = numeric())
         else tryCatch(pp_read_dataset(file$datapath, file$name,
-                                      file_sheet(), input$separator, input$decimal, keep_summary = keep_summary()), error = identity)
+                                      file_sheet(), input$separator, input$decimal, keep_summary = keep_summary(), first_row = first_row()), error = identity)
       current_key <<- if (inherits(result, "error")) NULL else key
       if (inherits(result, "error")) {
         rv$import_error <- paste("Import failed:", conditionMessage(result), "The previous table is retained; forecasting is blocked until a valid file is loaded.")
@@ -705,6 +912,8 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
                           header_row = attr(result, "pp_header_row"), no_header = attr(result, "pp_no_header"),
                           note_rows = attr(result, "pp_note_rows"),
                           left_out = attr(result, "pp_left_out"), summary_kept = attr(result, "pp_summary_kept"),
+                          first_row = attr(result, "pp_first_row"), titles = attr(result, "pp_titles"),
+                          unclear = attr(result, "pp_unclear"), zero_codes = attr(result, "pp_zero_codes"),
                           rows = attr(result, "pp_rows"), letters = attr(result, "pp_letters"),
                           text_numbers = attr(result, "pp_text_numbers"), skipped_rows = attr(result, "pp_skipped_rows"),
                           decimal = attr(result, "pp_decimal"),
@@ -750,7 +959,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       original <- data[[column]]
       value <- info$value
       converted <- tryCatch({
-        if (!nzchar(trimws(value))) NA else if (inherits(original, "Date")) as.Date(value) else if (inherits(original, "POSIXt")) as.POSIXct(value, tz = "UTC") else if (is.numeric(original)) as.numeric(value) else as.character(value)
+        if (!nzchar(trimws(value))) NA else if (inherits(original, "Date")) as.Date(value) else if (inherits(original, "POSIXt")) pp_typed_time(value) else if (is.numeric(original)) as.numeric(value) else as.character(value)
       }, warning = function(w) NA, error = function(e) NA)
       if (nzchar(trimws(value)) && is.na(converted)) {
         shiny::showNotification("The cell value is incompatible with this column's type. The edit was not applied.", type = "error")
@@ -758,14 +967,13 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
         rv$revision <- rv$revision + 1L
         return()
       }
+      series <- is.character(original) && !identical(names(data)[column], input$period_column)
+      if (series && !is.na(converted)) converted <- pp_typed_text(original, row, converted)
       data[row, column] <- converted
-      # A text column becomes numeric once its last wrong value is corrected.
-      if (is.character(data[[column]]) && !identical(names(data)[column], input$period_column)) {
-        numbers <- suppressWarnings(as.numeric(data[[column]]))
-        if (any(!is.na(numbers)) && !any(is.na(numbers) & !is.na(data[[column]]) & nzchar(trimws(data[[column]])))) {
-          data[[column]] <- numbers
-          update_target(data, input$period_column, if (nzchar(input$target %||% "")) input$target else names(data)[column])
-        }
+      # A text column becomes numeric once its last wrong value is corrected. Codes such as 007 stay text.
+      if (series) {
+        data[[column]] <- pp_edited_column(data[[column]], names(data)[column], names(data)[column] %in% rv$source$unclear)
+        if (is.numeric(data[[column]])) update_target(data, input$period_column, if (nzchar(input$target %||% "")) input$target else names(data)[column])
       }
       rv$data <- data
       pp_show_cell(session, "table", info, data[[column]][row])
@@ -777,7 +985,8 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       row[] <- lapply(row, function(x) { x[] <- NA; x })
       period <- input$period_column
       if (is.null(period) || !nzchar(period)) period <- if ("Period" %in% names(data)) "Period" else ""
-      if (nzchar(period) && is.numeric(data[[period]]) && !inherits(data[[period]], c("Date", "POSIXt"))) {
+      digits <- nzchar(period) && is.character(data[[period]]) && nrow(data) > 0L && all(grepl("^[0-9]{1,15}$", trimws(data[[period]])))
+      if (digits || (nzchar(period) && is.numeric(data[[period]]) && !inherits(data[[period]], c("Date", "POSIXt")))) {
         # Continue the regular numeric sequence that pp_index() validates; never guess across gaps.
         existing <- data[[period]]
         row[[period]] <- if (!length(existing)) {
@@ -785,8 +994,8 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
         } else {
           tryCatch({
             idx <- pp_index(existing, length(existing), "period")
-            as.numeric(tail(idx$labels, 1L))
-          }, error = function(e) NA_real_)
+            if (digits) tail(idx$labels, 1L) else as.numeric(tail(idx$labels, 1L))
+          }, error = function(e) NA)
         }
         if (is.na(row[[period]])) {
           shiny::showNotification("The period sequence is irregular, so the new period was left empty. Enter it manually.",
@@ -838,6 +1047,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
         shiny::showNotification("The period column contains an invalid date. Correct it before sorting.", type = "warning"); return()
       }
       if (!is.null(dates)) keys <- dates
+      else if (is.character(keys) && all(grepl("^[0-9]{1,15}$", trimws(keys[!is.na(keys)])))) keys <- as.numeric(keys)
       else if (is.character(keys)) {
         shiny::showNotification("Text period labels have no calendar order, so the rows were not sorted. Arrange them in the file, or use a date or number column.", type = "warning")
         return()
@@ -849,23 +1059,39 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       rv$redraw <- rv$redraw + 1L
       rv$revision <- rv$revision + 1L
     })
+    # Where rows of the table stand in the uploaded file: " (plan.xlsx, sheet Data, cell B5)". Rows added by hand
+    # and the rows of a CSV have no cell, and a table typed by hand gives no place at all.
+    place <- function(rows, column) {
+      source <- rv$source
+      sheet_rows <- if (length(source$rows) == nrow(rv$data)) source$rows[rows]
+      sheet_rows <- sheet_rows[!is.na(sheet_rows)]
+      letter <- if (column %in% names(source$letters)) source$letters[[column]]
+      cells <- if (length(letter) && length(sheet_rows)) paste0(letter, utils::head(sheet_rows, 12L))
+      parts <- c(source$name, if (length(source$sheet)) paste("sheet", source$sheet),
+        if (length(cells)) paste(if (length(cells) == 1L) "cell" else "cells", paste(cells, collapse = ", ")))
+      if (length(parts)) sprintf(" (%s)", paste(parts, collapse = ", ")) else ""
+    }
     bundle <- shiny::reactive({
       if (!is.null(rv$import_error)) pp_stop(rv$import_error)
       if (!nrow(rv$data)) pp_stop("Choose a file, or add rows under Check or edit data.")
       if (is.null(input$target) || !input$target %in% names(rv$data) || !is.numeric(rv$data[[input$target]])) {
         commas <- names(rv$data)[vapply(rv$data, pp_comma_numbers, logical(1))]
         demand <- pp_demand_column(rv$data, input$period_column)
+        unclear <- setdiff(intersect(rv$source$unclear, names(rv$data)), input$period_column)
+        unclear <- Filter(function(name) is.character(rv$data[[name]]) && any(grepl(pp_unclear_number, trimws(rv$data[[name]]))), unclear)
+        if (length(demand)) unclear <- intersect(demand, unclear)
+        if (length(unclear)) {
+          cell <- which(grepl(pp_unclear_number, trimws(rv$data[[unclear[1L]]])))[1L]
+          text <- trimws(rv$data[[unclear[1L]]][cell])
+          pp_stop(sprintf(paste('Column %s holds the text %s in row %d%s, which can mean %s or %s. Correct it under Check or edit data,',
+            "or store the cells of this column as numbers in Excel and upload the file again."), unclear[1L], text, cell, place(cell, unclear[1L]),
+            format(as.numeric(sub(",", ".", text, fixed = TRUE)), digits = 15), gsub("[.,]", "", text)))
+        }
         wrong <- if (length(demand) && !demand %in% commas) pp_wrong_cell(rv$data, demand)
         if (is.null(wrong)) wrong <- pp_wrong_number(rv$data, input$period_column)
         if (!is.null(wrong)) {
-          source <- rv$source
-          row <- if (length(source$rows) == nrow(rv$data)) source$rows[wrong$row] else NA
-          letter <- source$letters[wrong$column]
-          place <- paste(c(source$name, if (length(source$sheet)) paste("sheet", source$sheet),
-            if (length(letter) && !is.na(row) && !is.na(letter)) paste0("cell ", letter, row)), collapse = ", ")
           others <- setdiff(names(rv$data)[vapply(rv$data, function(x) is.numeric(x) && !inherits(x, c("Date", "POSIXt")), logical(1))], input$period_column)
-          pp_stop(sprintf('Column %s is not numeric: row %d holds "%s"%s. Correct it under Check or edit data%s.', wrong$column, wrong$row, wrong$value,
-            if (nzchar(place)) sprintf(" (%s)", place) else "",
+          pp_stop(sprintf('Column %s is not numeric: row %d holds "%s"%s. Correct it under Check or edit data%s.', wrong$column, wrong$row, wrong$value, place(wrong$row, wrong$column),
             if (length(others)) ", or choose another series" else ""))
         }
         if (isTRUE(rv$source$no_header)) pp_stop("This file has no column names. Choose the series to forecast and its period column, or add a header row such as Period | Demand.")
@@ -873,6 +1099,8 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
           example <- grep(",", rv$data[[commas[1]]], fixed = TRUE, value = TRUE)[1L]
           sprintf(paste(" Column %s holds text such as %s, which can mean %s or %s. In Excel, store these cells as numbers and upload the file again."),
             commas[1], example, sub(",", ".", example, fixed = TRUE), sub(",", "", example, fixed = TRUE))
+        } else if (length(rv$source$zero_codes)) {
+          sprintf(" Column %s holds numbers with leading zeros, so it is read as codes. If these are quantities, write them without the zeros.", rv$source$zero_codes[1L])
         } else if (length(commas)) sprintf(paste(
           " Column %s holds numbers with a decimal comma (such as 10,5); set the CSV decimal mark to",
           "Comma (,) or Detect automatically."), commas[1]) else ""))
@@ -881,10 +1109,13 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       values <- if (is.null(input$period_column) || !nzchar(input$period_column)) NULL else rv$data[[input$period_column]]
       index <- tryCatch(pp_index(values, length(y), input$time_unit, ahead = pp_ahead_max), error = function(e) {
         name <- input$period_column
+        # An empty period is named whatever the column is called.
+        if (inherits(e, "pp_missing_period")) pp_stop(sub(". Enter it, or", sprintf("%s. Enter it under Check or edit data, or", place(e$rows, name)),
+          sprintf("Period column '%s'. %s", name, conditionMessage(e)), fixed = TRUE))
         # A column such as Demand chosen by mistake is the usual cause.
         if (!tolower(trimws(name)) %in% pp_period_names) pp_stop(sprintf(
           "'%s' is chosen as the Period column, but its values are not regular periods. Choose the column that holds the periods, or Use row order.", name))
-        pp_stop(sprintf("Period column '%s'. %s", name, conditionMessage(e)))
+        pp_stop(sprintf("Period column '%s'%s. %s", name, if (length(e$rows)) place(e$rows, name) else "", conditionMessage(e)))
       })
       list(y = y, name = input$target, labels = index$labels, future = index$future, note = index$note,
            revision = rv$revision, period_column = input$period_column, time_unit = input$time_unit,
@@ -940,6 +1171,14 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
   })
 }
 
+# A time typed into a date-time column, in the forms 2026-01-31 21:00, 2026-01-31T21:00:00Z or 2026-01-31.
+pp_typed_time <- function(text) {
+  text <- trimws(text)
+  if (grepl(pp_date_forms[["%Y-%m-%d %H:%M"]], text)) pp_read_time(text)
+  else if (grepl(pp_date_forms[["%Y-%m-%d"]], text)) pp_read_time(paste(text, "00:00"))
+  else as.POSIXct(NA)
+}
+
 # The column that holds the demand by its name, or character(). The order of the names decides when there are several.
 pp_demand_names <- c("demand", "talep", "sales", "satış", "satis", "failures", "cars", "value")
 pp_demand_column <- function(data, period_column = NULL) {
@@ -948,12 +1187,19 @@ pp_demand_column <- function(data, period_column = NULL) {
   columns[utils::head(found[!is.na(found)], 1L)]
 }
 
+# Which cells of a text column are not numbers. In a column that uses the decimal comma, 10,5 is a number.
+pp_not_numbers <- function(values) {
+  values <- trimws(values)
+  filled <- !is.na(values) & nzchar(values)
+  plain <- if (pp_number_mark(values) == ",") sub(",", ".", values, fixed = TRUE) else values
+  filled & is.na(suppressWarnings(as.numeric(plain)))
+}
+
 # The first cell of a text column that is not a number, or NULL.
 pp_wrong_cell <- function(data, name) {
-  values <- trimws(data[[name]])
   if (!is.character(data[[name]])) return(NULL)
-  wrong <- which(!is.na(values) & nzchar(values) & is.na(suppressWarnings(as.numeric(values))))
-  if (length(wrong)) list(column = name, row = wrong[1L], value = values[wrong[1L]])
+  wrong <- which(pp_not_numbers(data[[name]]))
+  if (length(wrong)) list(column = name, row = wrong[1L], value = trimws(data[[name]][wrong[1L]]))
 }
 
 # The first value that keeps a mostly numeric column from being a number column, or NULL.
@@ -963,7 +1209,7 @@ pp_wrong_number <- function(data, period_column = NULL) {
     if (!is.character(values)) next
     values <- trimws(values)
     filled <- !is.na(values) & nzchar(values)
-    wrong <- filled & is.na(suppressWarnings(as.numeric(values)))
+    wrong <- pp_not_numbers(values)
     if (any(wrong) && sum(wrong) < sum(filled) / 2) return(list(column = name, row = which(wrong)[1L], value = values[which(wrong)[1L]]))
   }
   NULL

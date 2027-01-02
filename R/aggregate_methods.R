@@ -52,6 +52,11 @@ ap_level_plan <- function(settings) {
 # 1e-9 still needs one worker.
 ap_whole_workers <- function(x) ceiling(x - 1e-12 * abs(x))
 
+# Amount that rounding can leave in a sum or difference of these quantities. 1.16 x 25 is stored as 28.999999999999996,
+# so the stock after a delivery of 10 is 19 minus 4e-15, and a demand of 19 is covered. The amount grows with the
+# quantities that were added and is zero without them, so a real demand of 1e-9 is still a demand.
+ap_residue <- function(...) 4 * .Machine$double.eps * Reduce(`+`, lapply(list(...), abs))
+
 # Heuristic segment plan used by the chase, level and mixed plans. A segment starts in each period
 # where the workforce may change and lasts until the next one. Its workforce is the smallest
 # constant level that covers the cumulative net demand inside the segment after the stock carried
@@ -70,9 +75,11 @@ ap_segment_plan <- function(settings, starts, whole = FALSE) {
   workforce <- numeric(n)
   current <- settings$starting_workforce
   stock <- settings$starting_inventory
+  doubt <- 0
   first <- if (length(starts)) starts[1L] else n + 1L
   for (period in seq_len(first - 1L)) {
     workforce[period] <- current
+    doubt <- doubt + ap_residue(stock, current * capacity[period], periods$demand[period])
     stock <- stock + current * capacity[period] - periods$demand[period]
   }
   ends <- c(starts[-1L] - 1L, n)
@@ -80,6 +87,9 @@ ap_segment_plan <- function(settings, starts, whole = FALSE) {
     span <- seq.int(starts[segment], ends[segment])
     needed <- cumsum(requirement[span])
     need <- needed - stock
+    # What is left after the carried stock can be rounding residue and not a shortage.
+    unsure <- if (stock == 0 && doubt == 0) 0 else doubt + ap_residue(needed, stock)
+    need[need <= unsure] <- 0
     room <- cumsum(capacity[span])
     working <- room > 0
     uncovered <- !working & need > 1e-9 * pmax(1, needed, abs(stock))
@@ -89,10 +99,11 @@ ap_segment_plan <- function(settings, starts, whole = FALSE) {
         sprintf("The stock carried into %s cannot cover demand before the next working period.", label))
     }
     if (any(working)) {
-      current <- max(0, need[working] / room[working])
+      current <- max(0, (if (whole) pmax(0, need - unsure) else need)[working] / room[working])
       if (whole) current <- ap_whole_workers(current)
     }
     workforce[span] <- current
+    doubt <- doubt + ap_residue(stock, current * sum(capacity[span]), sum(periods$demand[span]))
     stock <- stock + current * sum(capacity[span]) - sum(periods$demand[span])
   }
   ap_regular_plan(workforce, capacity)

@@ -62,11 +62,11 @@ loc_break_even <- function(sites, fixed, variable, volume) {
     pairs <- utils::combn(seq_along(sites), 2L)
     a <- pairs[1L, ]
     b <- pairs[2L, ]
-    slopes_differ <- variable[a] != variable[b]
+    slopes_differ <- !loc_equal(variable[a], variable[b])
     q <- rep(NA_real_, length(a))
     q[slopes_differ] <- loc_finite((fixed[b] - fixed[a])[slopes_differ] /
                                     (variable[a] - variable[b])[slopes_differ])
-    status <- ifelse(fixed[a] == fixed[b], "identical", "parallel")
+    status <- ifelse(loc_equal(fixed[a], fixed[b]), "identical", "parallel")
     status[slopes_differ] <- ifelse(q[slopes_differ] < 0, "negative volume", "crossing")
     crossovers <- data.frame(site_a = sites[a], site_b = sites[b], volume = q, status = status)
   }
@@ -78,25 +78,28 @@ loc_break_even <- function(sites, fixed, variable, volume) {
 # lines for Q >= 0). Start with the lowest fixed cost; a line with a lower variable cost takes over
 # at the earliest crossing, and the line that falls fastest wins when several cross at one volume.
 loc_cost_envelope <- function(sites, fixed, variable) {
-  same <- function(a, b) abs(a - b) <= 1e-12 * pmax(1, abs(a), abs(b))
-  group <- function(i) which(same(fixed, fixed[i]) & same(variable, variable[i]))
-  start <- which(same(fixed, min(fixed)))
+  # Costs are compared with each other only, so the answer is the same in any currency or unit.
+  group <- function(i) which(loc_equal(fixed, fixed[i]) & loc_equal(variable, variable[i]))
+  # Volume where line i crosses the current line, and how far rounding can move it.
+  cross <- function(i) (fixed[i] - fixed[current]) / (variable[current] - variable[i])
+  blur <- function(i) 8 * .Machine$double.eps * ((fixed[i] + fixed[current]) + cross(i) * (variable[i] + variable[current])) / (variable[current] - variable[i])
+  start <- which(loc_equal(fixed, min(fixed)))
   current <- start[which.min(variable[start])]
   from <- 0
   rows <- list()
   repeat {
-    steeper <- which(variable < variable[current] & !same(variable, variable[current]))
-    crossing <- (fixed[steeper] - fixed[current]) / (variable[current] - variable[steeper])
-    ahead <- steeper[crossing >= from | same(crossing, from)]
+    steeper <- which(variable < variable[current] & !loc_equal(variable, variable[current]))
+    ahead <- steeper[cross(steeper) >= from - blur(steeper)]
     if (!length(ahead)) {
       rows[[length(rows) + 1L]] <- data.frame(from = from, to = Inf, site = paste(sites[group(current)], collapse = ", "))
       break
     }
-    crossing <- (fixed[ahead] - fixed[current]) / (variable[current] - variable[ahead])
+    crossing <- cross(ahead)
     first <- min(crossing)
-    tied <- ahead[same(crossing, first)]
+    near <- ahead[which.min(crossing)]
+    tied <- ahead[crossing - first <= blur(ahead) + blur(near)]
     following <- tied[which.min(variable[tied])]
-    if (first > from && !same(first, from)) {
+    if (first - from > blur(near)) {
       rows[[length(rows) + 1L]] <- data.frame(from = from, to = first, site = paste(sites[group(current)], collapse = ", "))
     }
     current <- following

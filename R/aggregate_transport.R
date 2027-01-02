@@ -81,12 +81,18 @@ ap_transport_plan <- function(settings, overtime_limit = 0, subcontract_limit = 
     active_rows <- unique(cells[, 1L])
     active_cols <- unique(cells[, 2L])
     variable <- seq_len(nrow(cells))
+    # Production above the total requirement is never needed, so a very large limit takes no part in the scale of the
+    # problem. The quantities are solved in units of that scale (a power of two, so they stay exact).
+    largest <- max(opening, required, pmin(supply[active_rows], sum(required)))
+    scale <- 2^floor(log2(largest))
+    usable <- supply
+    usable[-1L] <- pmin(usable[-1L], sum(required))
     constraints <- rbind(cbind(match(cells[, 1L], active_rows), variable, 1),
                          cbind(length(active_rows) + match(cells[, 2L], active_cols), variable, 1))
     fit <- lpSolve::lp("min", unit_cost[cells],
                        const.dir = c(ifelse(active_rows == 1L, "=", "<="),
                                      ifelse(active_cols == end_col & !exact, ">=", "=")),
-                       const.rhs = c(supply[active_rows], required[active_cols]),
+                       const.rhs = c(usable[active_rows], required[active_cols]) / scale,
                        dense.const = constraints)
     if (fit$status != 0L) {
       pp_stop(sprintf("The transportation solver did not return a verified minimum (status %s).", fit$status))
@@ -94,11 +100,25 @@ ap_transport_plan <- function(settings, overtime_limit = 0, subcontract_limit = 
     if (any(!is.finite(fit$solution) | fit$solution < -sqrt(.Machine$double.eps))) {
       pp_stop("The transportation solver returned invalid allocation quantities.")
     }
-    # Solver residue such as 6e-13 is not a shipment: it would show a source that the plan does not use.
-    quantities <- pmax(fit$solution, 0)
-    quantities[quantities <= 1e-9 * max(supply, required)] <- 0
+    # Solver residue such as 6e-13 is not a shipment: it would show a source that the plan does not use. Residue is tiny
+    # next to the whole problem and also next to the source and the demand of its own cell, a real small shipment is not.
+    quantities <- pmax(fit$solution, 0) * scale
+    quantities[quantities <= pmin(1e-9 * pmin(usable[cells[, 1L]], required[cells[, 2L]] + (cells[, 2L] == end_col) * largest), 1e-11 * largest)] <- 0
     allocation[cells] <- quantities
-    objective <- fit$objval
+    # The solver treats a requirement below a billionth of the largest one as zero. Such a demand is served from the
+    # cheapest source with free capacity, so it is not lost next to a large demand.
+    for (col in active_cols) {
+      gap <- required[col] - sum(allocation[, col])
+      if (gap <= tolerance(required[col]) || gap > 1e-8 * largest) next
+      for (row in order(unit_cost[, col], na.last = NA)) {
+        add <- min(gap, supply[row] - sum(allocation[row, ]))
+        if (add <= 0) next
+        allocation[row, col] <- allocation[row, col] + add
+        gap <- gap - add
+        if (gap <= 0) break
+      }
+    }
+    objective <- fit$objval * scale
   } else if (method != "optimal") {
     # Column-major order visits demand periods first, then available sources in order.
     # The cheapest-cell rule ranks the same physical arcs by cost, with that order as its tie break.
@@ -113,8 +133,10 @@ ap_transport_plan <- function(settings, overtime_limit = 0, subcontract_limit = 
       col <- cells[cell, 2L]
       quantity <- min(available[row], unfilled[col], if (row == 1L) Inf else production_room)
       allocation[row, col] <- quantity
-      available[row] <- available[row] - quantity
-      unfilled[col] <- unfilled[col] - quantity
+      # 0.3 - 0.1 - 0.1 - 0.1 leaves 3e-17, which is no demand and no capacity.
+      left <- function(now, total) if (now - quantity <= 1e-12 * total) 0 else now - quantity
+      available[row] <- left(available[row], supply[row])
+      unfilled[col] <- left(unfilled[col], required[col])
       if (row != 1L) production_room <- production_room - quantity
     }
     blocked <- which(unfilled > tolerance(required))
@@ -142,7 +164,8 @@ ap_transport_plan <- function(settings, overtime_limit = 0, subcontract_limit = 
   }
 
   unused <- c(0, pmax(supply[-1L] - used[-1L], 0))
-  unused[unused <= 1e-9 * max(supply, required)] <- 0
+  # Each source has its own scale: half a unit of a small capacity is not residue of a large one.
+  unused[unused <= 1e-9 * supply] <- 0
   allocation <- cbind(allocation, unused)
   colnames(allocation) <- destination_labels
   unit_cost <- cbind(unit_cost, c(NA_real_, rep(0, length(supply) - 1L)))

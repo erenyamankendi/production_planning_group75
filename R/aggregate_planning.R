@@ -249,16 +249,17 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
       tryCatch({
         if (is_excel()) {
           if (!length(worksheet$sheets())) pp_stop("The Excel worksheets could not be read.")
-          pp_read_dataset(file$datapath, file$name, sheet = worksheet$sheet(), keep_summary = keep_summary())
+          pp_read_dataset(file$datapath, file$name, sheet = worksheet$sheet(), keep_summary = keep_summary(), first_row = first_row())
         } else {
-          pp_read_dataset(file$datapath, file$name, separator = input$separator, decimal = input$decimal, keep_summary = keep_summary())
+          pp_read_dataset(file$datapath, file$name, separator = input$separator, decimal = input$decimal, keep_summary = keep_summary(), first_row = first_row())
         }
       }, error = identity)
     })
     keep_summary <- pp_left_out_server(input, output, session,
       shiny::reactive(paste(c(source_file()$datapath, worksheet$sheet()), collapse = "|")), function() file_data())
-    file_key <- shiny::reactive(paste(c(source_file()$datapath, worksheet$sheet(), input$separator, input$decimal, keep_summary(), "none"), collapse = "|"))
-    imported <- pp_edit_server(input, output, session, "edit", file_data, file_key, reset)
+    first_row <- attr(keep_summary, "first_row")
+    file_key <- shiny::reactive(paste(c(source_file()$datapath, worksheet$sheet(), input$separator, input$decimal, keep_summary(), first_row(), "none"), collapse = "|"))
+    imported <- pp_edit_server(input, output, session, "edit", file_data, file_key, reset, typed_numbers = TRUE)
     output$has_data <- shiny::renderText(if (is.data.frame(file_data())) "yes" else "no")
     shiny::outputOptions(output, "has_data", suspendWhenHidden = FALSE)
     output$columns_ui <- shiny::renderUI({
@@ -345,6 +346,12 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
       demand_factor <- if (demand_conversion()) number(input$demand_factor, "the demand conversion", positive = TRUE) else 1
       # The mark the file was read with (detected or chosen); Excel cells are already numbers.
       decimal <- if (using_manual() || is_excel() || is.null(attr(data, "pp_decimal"))) "." else attr(data, "pp_decimal")
+      # A text column of a worksheet becomes numbers once its wrong cell is corrected.
+      if (!using_manual() && is_excel()) for (column in intersect(columns[2:3], names(data))) {
+        values <- pp_edited_column(data[[column]], column, column %in% attr(data, "pp_unclear"))
+        if (is.character(values) && pp_number_mark(values) == ",") values <- sub("^([+-]?[0-9]+),([0-9]+)$", "\\1.\\2", trimws(values))
+        data[[column]] <- values
+      }
       result <- ap_prepare_periods(data, columns[1], columns[2], columns[3], decimal, days_factor = day_factor)
       if (length(labels) == nrow(result) && !using_manual()) result$period <- labels
       result$demand <- result$demand * demand_factor

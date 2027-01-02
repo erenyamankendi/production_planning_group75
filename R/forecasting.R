@@ -433,7 +433,7 @@ forecasting_method_server <- function(id, method, data_bundle, send_forecast = N
       shiny::tagList(shiny::p(shiny::strong(paste("Model:", result$details$model_name))),
         shiny::p(sprintf("p = %d past value%s, d = %d difference%s, q = %d past shock%s.", order$p, if (order$p == 1) "" else "s",
           order$d, if (order$d == 1) "" else "s", order$q, if (order$q == 1) "" else "s")),
-        if (order$p + order$d + order$q == 0) shiny::p("With p = d = q = 0 the model found no usable pattern, so every forecast is the average of the series."))
+        if (!is.null(pp_arima_level_note(result))) shiny::p(pp_arima_level_note(result)))
     })
     output$parameters <- shiny::renderTable({
       result <- ready(); shiny::req(result)
@@ -588,9 +588,11 @@ pp_guess_season <- function(y) {
   if (length(peak)) as.numeric(min(peak[r[peak] >= 0.8 * max(r[peak])])) else NA_real_
 }
 
-pp_season_length <- function(data) {
+# A calendar gives the season without looking at the values. Otherwise the values suggest it; the last `hidden` values
+# are left out, because Compare methods may not learn anything from the periods it hides.
+pp_season_length <- function(data, hidden = 0L) {
   cycle <- pp_calendar_cycle(data$calendar)
-  if (is.na(cycle) && identical(data$calendar, "period")) pp_guess_season(data$y) else cycle
+  if (is.na(cycle) && identical(data$calendar, "period")) pp_guess_season(utils::head(data$y, max(0L, length(data$y) - hidden))) else cycle
 }
 
 forecasting_ui <- function(id, data_ui = NULL) {

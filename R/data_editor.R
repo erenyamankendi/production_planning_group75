@@ -9,7 +9,8 @@ pp_edit_ui <- function(ns, id, scope) pp_more("Check or edit data",
 
 # raw() is the file as it was read (a data frame, NULL or an error) and key() names the file and worksheet,
 # so the edits of each file are kept when the user switches between files. Returns the table with the edits.
-pp_edit_server <- function(input, output, session, id, raw, key, reset = NULL) {
+# typed_numbers = TRUE: a number typed into a text column follows the decimal mark of that column (pp_typed_text).
+pp_edit_server <- function(input, output, session, id, raw, key, reset = NULL, typed_numbers = FALSE) {
   edits <- shiny::reactiveVal(list())
   refresh <- shiny::reactiveVal(0L)
   redraw <- function() refresh(shiny::isolate(refresh()) + 1L)
@@ -46,7 +47,9 @@ pp_edit_server <- function(input, output, session, id, raw, key, reset = NULL) {
     old <- table[[column]]
     value <- if (!nzchar(text)) NA else if (is.numeric(old)) suppressWarnings(as.numeric(text)) else if (inherits(old, "Date")) {
       tryCatch(as.Date(text), error = function(e) NA)
-    } else if (inherits(old, "POSIXt")) tryCatch(as.POSIXct(text, tz = "UTC"), error = function(e) NA) else text
+    } else if (inherits(old, "POSIXt")) pp_typed_time(text) else if (typed_numbers && !pp_code_column(names(table)[column])) {
+      pp_typed_text(old, edit$row, text)
+    } else text
     if (nzchar(text) && is.na(value)) {
       shiny::showNotification("This column needs another kind of value. The edit was not applied.", type = "error")
       pp_show_cell(session, name("table"), edit, old[edit$row])

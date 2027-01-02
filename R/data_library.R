@@ -12,8 +12,10 @@ pp_guess_use <- function(data) {
   item <- inv_guess_columns(names(data))
   if (nzchar(item[["code"]]) && nzchar(item[["unit_cost"]])) return("inventory")
   if (all(nzchar(ap_guess_columns(data)[c("demand", "days")]))) return("aggregate")
-  facility <- facility_section_of(facility_guess_table(data))
-  if (nzchar(facility)) return(facility)
+  # Every form that fits can belong to the same section, also when the table itself is not clear.
+  facility <- unique(vapply(c(facility_guess_table(data), facility_fits(data)), facility_section_of, character(1)))
+  facility <- facility[nzchar(facility)]
+  if (length(facility)) return(facility[1L])
   if (columns$likely) return("newsvendor")
   "forecasting"
 }
@@ -243,14 +245,16 @@ pp_library_server <- function(id, library) {
       files <- library$files()
       if (!length(files)) return(shiny::p(class = "help-block", "No files yet."))
       choices <- c(stats::setNames(names(pp_library_uses), pp_library_uses), "Not used yet" = "none")
-      shiny::tags$table(class = "table pp-files",
-        shiny::tags$thead(shiny::tags$tr(shiny::tags$th(scope = "col", "File"), shiny::tags$th(scope = "col", "Use in"),
-          shiny::tags$th(scope = "col", shiny::tags$span(class = "sr-only", "Remove")))),
-        shiny::tags$tbody(lapply(unname(files), function(file) shiny::tags$tr(
-          shiny::tags$th(scope = "row", file$name, if (nzchar(file$problem)) shiny::div(class = "pp-file-problem", file$problem)),
-          shiny::tags$td(shiny::selectInput(session$ns(paste0("use_", file$id)),
+      # On a narrow screen the rows become blocks (app-shell.css). The roles keep them a table for screen readers.
+      shiny::tags$table(class = "table pp-files pp-file-rows", role = "table",
+        shiny::tags$thead(role = "rowgroup", shiny::tags$tr(role = "row", shiny::tags$th(scope = "col", role = "columnheader", "File"),
+          shiny::tags$th(scope = "col", role = "columnheader", "Use in"),
+          shiny::tags$th(scope = "col", role = "columnheader", shiny::tags$span(class = "sr-only", "Remove")))),
+        shiny::tags$tbody(role = "rowgroup", lapply(unname(files), function(file) shiny::tags$tr(role = "row",
+          shiny::tags$th(scope = "row", role = "rowheader", file$name, if (nzchar(file$problem)) shiny::div(class = "pp-file-problem", file$problem)),
+          shiny::tags$td(role = "cell", shiny::selectInput(session$ns(paste0("use_", file$id)),
             shiny::tags$span(class = "sr-only", paste("Section for", file$name)), choices, file$use, selectize = FALSE)),
-          shiny::tags$td(shiny::actionButton(session$ns(paste0("remove_", file$id)), "Remove", class = "btn-sm",
+          shiny::tags$td(role = "cell", shiny::actionButton(session$ns(paste0("remove_", file$id)), "Remove", class = "btn-sm",
             "aria-label" = paste("Remove", file$name)))))))
     })
   })

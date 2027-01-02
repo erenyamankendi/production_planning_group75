@@ -31,6 +31,7 @@ ap_method_review_ui <- function(id, status = NULL) {
       shiny::div(class = "pp-inline pp-suggest", shiny::actionButton(ns("use_critical"), "Use the critical months"),
         shiny::actionButton(ns("suggest"), "Suggest best periods"), pp_extra_mark(),
         shiny::numericInput(ns("max_changes"), "Most changes to try", 3, min = 0, step = 1, width = "150px"),
+        shiny::uiOutput(ns("changes_note"), inline = TRUE),
         pp_help("Each selected period starts a new workforce level: the smallest constant level that covers cumulative net demand until the next change. Other periods keep the preceding workforce.",
           "The critical-month method levels the workforce up to the critical month and restarts in the next period.",
           "Suggest best periods calculates the total cost with whole workers for every combination.")),
@@ -127,14 +128,11 @@ ap_method_review_server <- function(id, data_bundle, period_data, reset = NULL, 
       allow_overtime <- transport || (lp && isTRUE(input$allow_overtime))
       allow_idle <- lp && isTRUE(input$allow_idle)
       allow_subcontract <- transport || (lp && isTRUE(input$allow_subcontract))
-      list(settings = settings, method = method,
+      c(list(settings = settings, method = method,
         change_periods = if (identical(method, "mixed")) as.integer(input$change_periods),
-        allow_overtime = allow_overtime, allow_idle = allow_idle, allow_subcontract = allow_subcontract,
-        overtime_ratio = if (allow_overtime) input$overtime_ratio else 0,
-        overtime_limit = if (allow_overtime) input$overtime_limit else "0",
-        subcontract_limit = if (allow_subcontract) input$subcontract_limit else "0",
-        idle_cost = if (allow_idle) input$idle_cost else 0,
-        families = if (disaggregation) family_data())
+        families = if (disaggregation) family_data()), ap_active_inputs(list(overtime_ratio = input$overtime_ratio,
+          overtime_limit = input$overtime_limit, subcontract_limit = input$subcontract_limit, idle_cost = input$idle_cost),
+          allow_overtime, allow_idle, allow_subcontract))
     })
     # Inputs of the comparison: the request plus the limits typed for the transportation method.
     compare_request <- shiny::reactive({
@@ -223,6 +221,24 @@ ap_method_review_server <- function(id, data_bundle, period_data, reset = NULL, 
       choose_periods(critical()$starts)
       example_waiting(FALSE)
     }, priority = -10)
+    # The number of changes to try starts at 3, or at the number of periods when the plan is shorter. A number that the
+    # user typed stays, and a number outside the range is reported.
+    horizon <- shiny::reactive({ periods <- tryCatch(period_data(), error = function(e) NULL); if (is.null(periods)) 0L else nrow(periods) })
+    filled_changes <- 3L
+    own_changes <- FALSE
+    shiny::observeEvent(input$max_changes, own_changes <<- !isTRUE(input$max_changes == filled_changes))
+    shiny::observeEvent(horizon(), {
+      n <- horizon()
+      if (!n) return()
+      if (!own_changes) filled_changes <<- min(3L, n)
+      shiny::updateNumericInput(session, "max_changes", max = n, value = if (!own_changes) filled_changes)
+    })
+    output$changes_note <- shiny::renderUI({
+      n <- horizon()
+      value <- input$max_changes
+      if (!n || isTRUE(value >= 0 && value <= n && value == floor(value))) return(NULL)
+      shiny::span(class = "text-danger", sprintf("Enter a whole number from 0 to %d, because the plan has %d period%s.", n, n, if (n == 1L) "" else "s"))
+    })
     suggestion <- shiny::reactiveVal(NULL)
     shiny::observeEvent(input$suggest, {
       settings <- tryCatch(data_bundle(), error = identity)

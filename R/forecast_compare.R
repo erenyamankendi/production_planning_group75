@@ -1,7 +1,7 @@
 # Added by Group 75: hide the last periods, forecast them with each method and rank the methods by MAD.
 pp_compare_methods <- function(y, holdout = 4L, period = 1L, start_phase = 1L, type = "multiplicative") {
   y <- pp_series(y)
-  holdout <- pp_integer(holdout, "Periods to hide", 1L, max(1L, floor(length(y) / 3)))
+  holdout <- pp_holdout(holdout, length(y))
   period <- pp_integer(period, "Season length", 1L)
   start_phase <- pp_integer(start_phase, "Season of the first observation", 1L, period)
   history <- utils::head(y, -holdout)
@@ -30,7 +30,7 @@ pp_compare_methods <- function(y, holdout = 4L, period = 1L, start_phase = 1L, t
     result <- pp_fit(if (id == "auto_arima") "arima" else id, history, pp_compare_params(id, settings))
     forecast <- pp_ahead(result, holdout)$Forecast
     scores <- pp_metrics(actual, forecast)
-    list(settings = describe(id, result), forecast = forecast, scores = scores, inputs = settings)
+    list(settings = paste0(describe(id, result), if (isTRUE(found$details$thorough_instead)) ", found by the thorough search"), forecast = forecast, scores = scores, inputs = settings)
   }, error = function(e) list(error = conditionMessage(e))))
   names(runs) <- ids
   ok <- vapply(runs, function(run) is.null(run$error), logical(1))
@@ -54,12 +54,7 @@ pp_compare_settings <- function(id, result, period, start_phase, type) {
   season <- list(period = as.integer(period), start_phase = as.integer(start_phase))
   switch(id,
     moving_average = list(parameter_mode = "manual", n = as.integer(p$N)),
-    weighted_average = {
-      weights <- round(as.numeric(strsplit(p$Weights_most_recent_first, ",", fixed = TRUE)[[1L]]), 3)
-      largest <- which.max(weights)
-      weights[largest] <- round(1 - sum(weights[-largest]), 3)
-      list(parameter_mode = "manual", n = length(weights), weights = paste(format(weights, trim = TRUE, drop0trailing = TRUE), collapse = ", "))
-    },
+    weighted_average = list(parameter_mode = "manual", n = as.integer(p$N), weights = pp_weight_text(result$details$weights, 3L)),
     ses = , holt = , winters = c(list(parameter_mode = "manual", init_mode = "regression", init_count = NA_real_),
       lapply(p[intersect(smoothing, names(p))], function(x) round(as.numeric(x), 3)),
       if (id == "winters") c(season, list(season_type = type))),
@@ -91,7 +86,7 @@ forecast_compare_ui <- function(id) {
     shiny::column(3, shiny::div(class = "pp-panel pp-settings", shiny::h4("Settings"),
       shiny::numericInput(ns("holdout"), "Last periods to hide", 4, min = 1, step = 1),
       shiny::numericInput(ns("period"), "Season length (1 = no season)", 1, min = 1, step = 1),
-      shiny::p(class = "help-block", "Suggested from the data. Check it against what you know."),
+      shiny::p(class = "help-block", "Suggested from the calendar, or else from the periods that stay visible. Check it against what you know."),
       pp_more("More settings",
         shiny::numericInput(ns("start_phase"), "Season of the first observation", 1, min = 1, step = 1),
         shiny::selectInput(ns("type"), "Seasonality", c("Multiplicative" = "multiplicative", "Additive (added by Group 75)" = "additive"))),
@@ -108,15 +103,41 @@ forecast_compare_ui <- function(id) {
 
 forecast_compare_server <- function(id, data_bundle, open_method = NULL, reset = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
-    # Each new file or series starts from its own season length; later cell edits keep the typed value.
+    # The season length is suggested from the calendar or from the visible periods, never from the hidden ones. The
+    # suggestion follows the data and the number of hidden periods until the user types a season. A new file, a new
+    # series or Reset starts again from a suggestion.
     applied <- NULL
-    shiny::observeEvent(tryCatch({ if (is.function(reset)) reset(); data_bundle() }, error = function(e) NULL), {
+    resets <- 0L
+    typed <- FALSE      # the user changed the season
+    arrived <- FALSE    # the page has sent its first value
+    sent <- numeric()   # suggestions that the page has not returned yet
+    shiny::observeEvent(input$period, {
+      place <- match(suppressWarnings(as.numeric(input$period)), sent)
+      if (!is.na(place)) { sent <<- sent[-seq_len(place)]; typed <<- FALSE }
+      else if (arrived) typed <<- TRUE
+      arrived <<- TRUE
+    }, priority = 10)
+    shiny::observeEvent(tryCatch(list(if (is.function(reset)) reset(), data_bundle(), input$holdout), error = function(e) NULL), {
       data <- data_bundle()
-      source <- list(data$calendar, data$upload, data$name, if (is.function(reset)) reset())
-      if (identical(source, applied)) return()
-      applied <<- source
-      cycle <- pp_season_length(data)
-      shiny::updateNumericInput(session, "period", value = if (is.na(cycle)) 1 else cycle)
+      observations <- length(data$y)
+      limit <- pp_holdout_limit(observations)
+      shiny::updateNumericInput(session, "holdout", max = limit)
+      count <- if (is.function(reset)) reset() else 0L
+      source <- list(data$calendar, data$upload, data$name, count)
+      new_source <- !identical(source, applied)
+      if (!new_source && typed) return()
+      # With an invalid number of hidden periods the largest valid one is left out.
+      hidden <- tryCatch(pp_holdout(input$holdout, observations), error = function(e) limit)
+      cycle <- pp_season_length(data, hidden)
+      if (is.na(cycle)) cycle <- 1
+      shown <- if (length(sent)) utils::tail(sent, 1L) else suppressWarnings(as.numeric(input$period))
+      same <- identical(as.numeric(shown), as.numeric(cycle))
+      # Reset puts the first value back into the box, so the same suggestion is sent once more.
+      again <- !identical(count, resets)
+      if (new_source) { applied <<- source; resets <<- count; typed <<- FALSE }
+      if (same && !again) return()
+      sent <<- c(sent, cycle)
+      shiny::updateNumericInput(session, "period", value = cycle)
     })
     request <- shiny::reactive(list(data = data_bundle(), holdout = input$holdout, period = input$period,
                                     start_phase = input$start_phase, type = input$type))
@@ -132,7 +153,11 @@ forecast_compare_server <- function(id, data_bundle, open_method = NULL, reset =
       saved <- outcome()
       if (is.null(saved)) return(NULL)
       now <- tryCatch(request(), error = identity)
-      if (!inherits(saved$value, "error") && !identical(saved$request, now)) return(simpleError("Data or settings changed. Click Compare again."))
+      # A result never stays next to a number of hidden periods that cannot be used.
+      problem <- if (!inherits(now, "error")) tryCatch({ pp_holdout(now$holdout, length(now$data$y)); NULL }, error = identity)
+      if (!is.null(problem)) return(problem)
+      unusable <- inherits(saved$value, "error") && inherits(now, "error")
+      if (!unusable && !identical(saved$request, now)) return(simpleError("Data or settings changed. Click Compare again."))
       saved$value
     })
     ready <- shiny::reactive({ value <- state(); shiny::req(value, !inherits(value, "error")); value })

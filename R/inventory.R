@@ -114,10 +114,10 @@ inventory_ui <- function(id) {
 
 # ---------------------------------------------------------------- input helpers
 
-inv_read_items <- function(path, filename, sheet = NULL, keep_summary = FALSE) {
+inv_read_items <- function(path, filename, sheet = NULL, keep_summary = FALSE, first_row = "auto") {
   extension <- tolower(tools::file_ext(filename))
   if (extension == "xlsx") {
-    data <- pp_read_excel_table(path, sheet, keep_summary = keep_summary)
+    data <- pp_read_excel_table(path, sheet, keep_summary = keep_summary, first_row = first_row)
   } else if (extension == "csv") {
     lines <- tryCatch(pp_csv_lines(path), error = function(e) inv_stop(conditionMessage(e)))
     counts <- vapply(c(";", "\t", ","), function(sep) {
@@ -129,9 +129,9 @@ inv_read_items <- function(path, filename, sheet = NULL, keep_summary = FALSE) {
     }, numeric(1))
     if (all(counts == 0)) inv_stop("The CSV file needs a header row and the same number of columns in every row.")
     # Read every column as text so item codes keep leading zeros.
-    data <- tryCatch(pp_read_csv_table(lines, c(";", "\t", ",")[which.max(counts)], colClasses = "character",
-      na.strings = c("", "NA"), strip.white = TRUE), error = function(e) inv_stop(conditionMessage(e)))
-    data <- pp_csv_summary(data, NULL, keep_summary)
+    data <- tryCatch(pp_read_csv_table(lines, c(";", "\t", ",")[which.max(counts)], na.strings = c("", "NA"),
+      strip.white = TRUE, first_row = first_row), error = function(e) inv_stop(conditionMessage(e)))
+    data <- pp_csv_summary(data, keep_summary)
   } else inv_stop("Upload an .xlsx or .csv file.")
   if (!ncol(data) || !nrow(data)) inv_stop("The file contains no data rows.")
   if (any(!nzchar(trimws(names(data)))) || anyDuplicated(names(data))) inv_stop("Column names must be non-empty and unique.")
@@ -160,20 +160,22 @@ inv_header_names <- list(
     "productcode", "productid", "productname", "name", "kod", "urunkodu", "urun", "urunadi", "stokkodu", "malzemekodu", "malzeme"),
   demand = c("demand", "annualdemand", "usage", "annualusage", "quantity", "qty", "sales", "talep", "yilliktalep", "satis", "miktar"),
   unit_cost = c("unitcost", "cost", "unitprice", "price", "unitvalue", "value", "birimmaliyet", "maliyet", "birimfiyat", "fiyat"),
-  order_cost = c("orderingcost", "ordercost", "setupcost", "orderingsetupcost", "siparismaliyeti", "hazirlikmaliyeti"),
+  order_cost = c("orderingcost", "ordercost", "setupcost", "orderingsetupcost", "costperorder", "costpersetup", "orderingcostperorder",
+    "setupcostpersetup", "siparismaliyeti", "siparisvermemaliyeti", "siparisbasinamaliyet", "hazirlikmaliyeti"),
   holding = c("holdingcost", "carryingcost", "stoktutmamaliyeti", "eldebulundurmamaliyeti"),
   production = c("productionrate", "prodrate", "production", "uretimhizi"),
   lead_time = c("leadtime", "lead", "teminsuresi", "tedariksuresi"))
 
-# Columns of a demand distribution, used by the file list and by Newsvendor. Whole names come first and parts of
-# names (Demand in units, Order frequency) only when no whole name fits. exact: whole names were enough. likely: parts of names fit and there is no period column.
+# Columns of a demand distribution, used by the file list and by Newsvendor. Whole names come first and single
+# words of names (Demand in units, Order frequency) only when no whole name fits; Discount is not a count. exact: whole names were enough. likely: parts of names fit and there is no period column.
 inv_demand_columns <- function(headers) {
   key <- ap_header_key(headers)
   whole <- list(demand = c("demand", "talep"), probability = c("probability", "prob", "olasilik"),
     frequency = c("frequency", "freq", "frekans", "count"))
-  parts <- c(demand = "demand|talep", probability = "prob|olasilik", frequency = "freq|frekans|count")
+  parts <- c(demand = "^(demand|talep)", probability = "^(prob|olasilik)", frequency = "^(freq|frekans|counts?$)")
+  words <- ap_header_words(headers)
   exact <- lapply(whole, function(names) headers[key %in% names])
-  found <- lapply(names(whole), function(field) if (length(exact[[field]])) exact[[field]] else headers[grepl(parts[[field]], key)])
+  found <- lapply(names(whole), function(field) if (length(exact[[field]])) exact[[field]] else headers[vapply(words, function(word) any(grepl(parts[[field]], word)), logical(1))])
   names(found) <- names(whole)
   # Next to a period column, Count or Customer count is a second series, not a distribution.
   series <- any(key %in% ap_header_key(pp_period_names))
@@ -186,15 +188,29 @@ inv_demand_columns <- function(headers) {
 # The file column for every field. Whole names come first for all fields, and only then parts of names, so
 # Production_rate is never taken as a product code. A part of a name counts only with the word that says what it
 # measures: Reorder_point and Order_frequency are not ordering costs, Holding_rate is not a cost per unit. The attribute "unclear" lists fields with several matches.
+# S is the cost of placing one order. A backorder or shortage cost, a total or yearly amount, a rate and a cost per
+# unit measure something else, so they are never suggested for it.
+inv_order_cost_headers <- function(headers) {
+  other <- paste("back.*", "short.*", "stockout.*", "stock", "lost", "penalt.*", "late", "delay.*", "total.*", "sum", "annual.*", "year.*", "month.*", "week.*",
+    "daily", "day", "hold.*", "carry.*", "unit.*", "rate.*", "percent.*", "point", "frequency", "quantity", "qty", "date", "time",
+    "toplam.*", "yillik", "yil", "aylik", "gunluk", "birim.*", "oran.*", "yuzde.*", "gecik.*", "eksik.*", "yoksatma", "kayip", "elde.*", "stok.*", sep = "|")
+  joined <- "back.?order|short|total|annual|yearly|toplam|yillik|percent|lost|penalt"
+  words <- ap_header_words(headers)
+  not_s <- grepl("%", headers, fixed = TRUE) | grepl(joined, ap_header_key(headers)) |
+    vapply(words, function(word) any(grepl(sprintf("^(%s)$", other), word)), logical(1))
+  order <- vapply(words, function(word) any(grepl("^(order(s|ing)?|setup|siparis.*|hazirlik.*)$", word)) || any(head(word, -1L) == "set" & tail(word, -1L) == "up"), logical(1))
+  cost <- vapply(words, function(word) any(grepl("^(costs?|maliyet.*|bedel.*)$", word)), logical(1))
+  list(whole = !not_s, part = !not_s & ((order & cost) | ap_header_key(headers) %in% c("setup", "ordering")))
+}
 inv_guess_columns <- function(headers) {
   key <- ap_header_key(sub(ap_unit_suffix_pattern, "", headers, perl = TRUE))
   parts <- list(code = "^(?!.*(cost|price|demand|rate|maliyet|fiyat|talep)).*(item|code|sku|part|product(?!ion)|name|kod)",
-    order_cost = "^(?!.*(hold|carry|unit|birim|rate|percent)).*((order|setup|siparis|hazirlik).*(cost|maliyet)|cost.*(order|setup))|^(setup|ordering)$",
-    holding = "^(?!.*(rate|percent|oran)).*((hold|carry|stoktut|bulundurma).*(cost|maliyet)|cost.*(hold|carry))|^(holding|carrying)$",
-    production = "production(rate|speed|capacity|per|$)|prodrate|uretimhiz",
+    order_cost = "", # by words, see inv_order_cost_headers()
+    holding = "^(?!.*(rate|percent|oran|total|toplam)).*((hold|carry|stoktut|bulundurma).*(cost|maliyet)|cost.*(hold|carry))|^(holding|carrying)$",
+    production = "^(?!.*(total|toplam)).*(production(rate|speed|capacity|per|$)|prodrate|uretimhiz)",
     lead_time = "^(?!.*(demand|talep)).*(lead(time|day|week|month)|(temin|tedarik).*sure)",
     demand = "^(?!.*(order|hand|safety|lead|siparis|temin)).*(demand|usage|quantity|qty|sales|talep)",
-    unit_cost = "^(?!.*(order|setup|hold|carry|total|siparis|toplam)).*(unitcost|price|cost|value|maliyet|fiyat)")
+    unit_cost = "^(?!.*(order|setup|hold|carry|total|siparis|toplam|short|stockout|penalt|lost|annual|yearly|yillik)).*(unitcost|price|cost|value|maliyet|fiyat)")
   guess <- stats::setNames(as.list(rep("", length(parts))), names(parts))
   unclear <- list()
   assign_field <- function(field, hits) {
@@ -203,11 +219,14 @@ inv_guess_columns <- function(headers) {
     guess[[field]] <<- hits[1L]
     if (length(hits) > 1L) unclear[[field]] <<- hits
   }
+  ordering <- inv_order_cost_headers(headers)
   for (field in names(parts)) {
     found <- match(key, inv_header_names[[field]])
+    if (field == "order_cost") found[!ordering$whole] <- NA
     assign_field(field, headers[order(found)][seq_len(sum(!is.na(found)))])
   }
-  for (field in names(parts)) if (!nzchar(guess[[field]])) assign_field(field, headers[grepl(parts[[field]], key, perl = TRUE)])
+  for (field in names(parts)) if (!nzchar(guess[[field]])) assign_field(field,
+    headers[if (field == "order_cost") ordering$part else grepl(parts[[field]], key, perl = TRUE)])
   # A column that another field took by its whole name is not a second choice.
   unclear <- Filter(function(hits) length(hits) > 1L, lapply(stats::setNames(names(unclear), names(unclear)), function(field)
     c(guess[[field]], setdiff(unclear[[field]], unlist(guess)))))
@@ -389,13 +408,14 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       shiny::req(source_file())
       tryCatch({
         if (tolower(tools::file_ext(source_file()$name)) == "xlsx" && !length(worksheet$sheets())) inv_stop("The Excel worksheets could not be read.")
-        inv_read_items(source_file()$datapath, source_file()$name, worksheet$sheet(), keep_summary())
+        inv_read_items(source_file()$datapath, source_file()$name, worksheet$sheet(), keep_summary(), first_row())
       }, error = identity)
     })
     keep_summary <- pp_left_out_server(input, output, session,
       shiny::reactive(paste(c(source_file()$datapath, worksheet$sheet()), collapse = "|")), function() file_items())
+    first_row <- attr(keep_summary, "first_row")
     raw_items <- pp_edit_server(input, output, session, "edit", file_items,
-      shiny::reactive(paste(c(source_file()$datapath, worksheet$sheet(), keep_summary(), "none"), collapse = "|")), reset)
+      shiny::reactive(paste(c(source_file()$datapath, worksheet$sheet(), keep_summary(), first_row(), "none"), collapse = "|")), reset)
     shiny::observeEvent(source_file(), {
       shiny::updateRadioButtons(session, "abc_source", selected = "file")
       shiny::updateRadioButtons(session, "item_source", selected = "file")
@@ -772,8 +792,8 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
             sprintf(" It differs from every price in the table: check that the price breaks belong to %s.",
               if (is.null(s$row)) "this item" else paste("item", s$label)) else ""),
         "A candidate below its range is raised to the range's first quantity; an EOQ above its range is capped at the range's last quantity and is never priced at the lower price.",
-        if (r$whole_total < r$total - 1e-9 * max(1, r$total)) sprintf(paste("The EOQ is rounded up, as in the course. Among all whole quantities,",
-          "%s at %s per unit would cost %s, which is %s less per year."), paste(fmt(r$whole_q), if (r$whole_q == 1) "unit" else "units"), fmt(r$whole_price), fmt(r$whole_total, 2), fmt(r$total - r$whole_total, 2)),
+        if (r$whole_saving > 0) sprintf(paste("The EOQ is rounded up, as in the course. Among all whole quantities,",
+          "%s at %s per unit would cost %s, which is %s less per year."), paste(fmt(r$whole_q), if (r$whole_q == 1) "unit" else "units"), fmt(r$whole_price), fmt(r$whole_total, 2), if (r$whole_saving >= 0.01) fmt(r$whole_saving, 2) else format(r$whole_saving, digits = 2)),
         if (r$tie) "Several candidates have the same lowest cost; the smaller order quantity is selected.")
       report(r, sentence, notes)
     })
@@ -820,31 +840,32 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
     # ---- Newsvendor
     nv_file_data <- shiny::reactive({
       if (is.null(nv_source())) return(NULL)
-      tryCatch(inv_read_items(nv_source()$datapath, nv_source()$name, nv_worksheet$sheet(), nv_keep_summary()), error = identity)
+      tryCatch(inv_read_items(nv_source()$datapath, nv_source()$name, nv_worksheet$sheet(), nv_keep_summary(), nv_first_row()), error = identity)
     })
     nv_worksheet <- pp_sheet_server(input, session, nv_source, "newsvendor", "nv_worksheet")
     output$nv_worksheet_ui <- shiny::renderUI(nv_worksheet$ui())
     nv_keep_summary <- pp_left_out_server(input, output, session, shiny::reactive(paste(c(nv_source()$datapath, nv_worksheet$sheet()), collapse = "|")),
       function() nv_file_data(), id = "nv_left_out")
+    nv_first_row <- attr(nv_keep_summary, "first_row")
     nv_raw <- pp_edit_server(input, output, session, "nv_edit", nv_file_data,
-      shiny::reactive(paste(c(nv_source()$datapath, nv_worksheet$sheet(), nv_keep_summary(), "none"), collapse = "|")), reset)
+      shiny::reactive(paste(c(nv_source()$datapath, nv_worksheet$sheet(), nv_keep_summary(), nv_first_row(), "none"), collapse = "|")), reset)
     output$has_nv_file <- shiny::renderText(if (is.data.frame(nv_file_data())) "yes" else "no")
     shiny::outputOptions(output, "has_nv_file", suspendWhenHidden = FALSE)
-    # A file with both probabilities and frequencies: they agree when they match after rounding to two decimals.
-    # The choice carries the file and worksheet, so it is not used for another file.
+    # A file with both probabilities and frequencies. The user chooses one when the two distributions differ or lead to
+    # different targets at the current costs, see inv_same_distribution(). The choice carries the file, the worksheet
+    # and the data, so it is not used for another file or after an edit.
     nv_weights <- shiny::reactive({
       none <- list(conflict = FALSE, chosen = character())
       raw <- nv_raw()
       if (!is.data.frame(raw)) return(none)
       columns <- inv_demand_columns(names(raw))
       if (length(columns$probability) != 1L || length(columns$frequency) != 1L) return(none)
-      share <- lapply(columns[c("probability", "frequency")], function(name) {
-        values <- suppressWarnings(as.numeric(raw[[name]]))
-        if (anyNA(values) || any(values < 0) || sum(values) <= 0) NULL else values / sum(values)
-      })
-      if (is.null(share$probability) && is.null(share$frequency)) return(none)
-      if (!is.null(share$probability) && !is.null(share$frequency) && all(abs(share$probability - share$frequency) <= 0.0051)) return(none)
-      key <- paste(c(nv_source()$datapath, nv_worksheet$sheet()), collapse = "|")
+      if (length(columns$demand) != 1L) return(none)
+      ratio <- tryCatch(inv_newsvendor(input$nv_cost, input$nv_price, input$nv_salvage, if (length(input$nv_penalty) && !is.na(input$nv_penalty)) input$nv_penalty else 0,
+        0, list(type = "normal", mean = 1, sd = 0))$critical_ratio, error = function(e) NULL)
+      same <- inv_same_distribution(raw[[columns$demand]], raw[[columns$probability]], raw[[columns$frequency]], ratio)
+      if (is.na(same) || same) return(none)
+      key <- paste(c(nv_source()$datapath, nv_worksheet$sheet(), rlang::hash(unname(as.list(raw[unlist(columns[1:3])])))), collapse = "|")
       choices <- stats::setNames(paste0(c("probability", "frequency"), "|", key), c(columns$probability, columns$frequency))
       list(conflict = TRUE, choices = choices, chosen = sub("[|].*", "", intersect(input$nv_weight, choices)))
     })
