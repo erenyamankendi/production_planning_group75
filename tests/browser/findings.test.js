@@ -531,6 +531,21 @@ check("B27 B37 wrong cost columns are not used as S, and codes keep their zeros 
   same(typeof fromExcel[1][fromExcel[0].findIndex((cell) => cell === "Q")], "number", "numbers stay numbers in Excel");
   user.healthy(); await user.close();
 });
+check("column names: two costs ask for a choice, an unknown name is listed, and a monthly demand needs its unit", async () => {
+  const user = await open();
+  await user.go("inventory");
+  await user.upload("inventory-file", file("two-costs.csv", ["Item_code,Demand,Unit_cost,Ordering_cost,Setup_cost", "A1,1000,10,40,10"]));
+  await user.tab("inventory-method", "eoq"); await user.mark("inventory-holding_mode", "direct"); await user.type("inventory-holding", 2);
+  await user.shows("#inventory-file_status", "can come from the columns Ordering_cost, Setup_cost"); await user.shows("#inventory-eoq_summary", "Order", false);
+  yes(await user.page.locator("#inventory-columns").evaluate((box) => box.open), "the column boxes open while there is a question");
+  await user.choose("inventory-col_order_cost", "Ordering_cost"); await user.shows("#inventory-eoq_summary", "Order 200 units"); await user.shows("#inventory-file_status", "Not used from the file: Setup_cost");
+  await user.choose("inventory-col_order_cost", "Setup_cost"); await user.shows("#inventory-eoq_summary", "Order 100 units");
+  await user.upload("inventory-file", file("monthly.csv", ["\u00dcr\u00fcn kodu;Ayl\u0131k talep;Birim maliyet;Sipari\u015f \u0130ptal Bedeli;S\u0130PAR\u0130\u015e MAL\u0130YET\u0130 (TL)", "A1;100;10;75;40"]));
+  await user.shows("#inventory-file_status", "Not used from the file: Sipari\u015f \u0130ptal Bedeli"); await user.shows("#inventory-inputs_status", "states the time unit month"); await user.shows("#inventory-eoq_summary", "Order", false);
+  yes(!await user.page.locator("#inventory-columns").evaluate((box) => box.open), "the column boxes close when nothing is asked");
+  await user.choose("inventory-demand_unit", "month"); await user.shows("#inventory-eoq_summary", "Order 220 units"); // sqrt(2 x 1200 x 40 / 2) = 219.1
+  user.healthy(); await user.close();
+});
 check("B28 B29 a discount is not a weight, and two distributions with other order quantities need a choice", async () => {
   const user = await open();
   await user.go("inventory"); await user.tab("inventory-method", "newsvendor"); await user.mark("inventory-nv_dist", "discrete");

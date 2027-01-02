@@ -55,10 +55,11 @@ check("B27 names that mean a cost per order, in any order, case and separator", 
   # Neither does a shortage cost stand for the unit cost, nor a yearly total for h.
   same(inv_guess_columns(c("Item", "Demand", "Shortage_cost"))$unit_cost, ""); same(inv_guess_columns(c("Item", "Demand", "Unit_cost", "Total holding cost"))$holding, "")
 })
-check("B27 two cost columns give a warning and the user's choice stays", {
+check("B27 two cost columns give a question, no result before the answer, and the user's choice stays", {
   inventory({
     use_file(excel(cbind(base_items, Ordering_cost = 40, Setup_cost = 10)))
-    has(output$file_status$html, "can come from the columns Ordering_cost, Setup_cost"); same(eoq()$q, 200)
+    has(output$file_status$html, "can come from the columns Ordering_cost, Setup_cost"); has(message_of(stop(eoq())), "Choose one under Which columns"); same(is.na(eoq_all()$Q), TRUE)
+    session$setInputs(col_order_cost = "Ordering_cost"); same(eoq()$q, 200)
     session$setInputs(col_order_cost = "Setup_cost"); same(eoq()$q, 100); lacks(output$file_status$html, "can come from")
     session$setInputs(edit_table_cell_edit = list(row = 1L, col = 1L, value = "4000")); same(mapping()$order_cost, "Setup_cost"); same(eoq()$q, 200); same(eoq_all()$Q, 200)
   })
