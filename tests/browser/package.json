@@ -1,0 +1,7 @@
+{
+  "name": "production-planning-browser-tests",
+  "private": true,
+  "description": "Needed only for tests/browser/findings.test.js. The app itself does not use Node.js.",
+  "scripts": { "test": "node findings.test.js" },
+  "dependencies": { "playwright": "^1.50.0" }
+}
