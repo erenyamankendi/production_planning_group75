@@ -150,9 +150,13 @@ pp_read_excel_table <- function(path, sheet, text_numbers = FALSE, keep_summary 
   pp_table_from_cells(raw, text_numbers, keep_summary)
 }
 
-# Names of rows that add up or average the rows above them.
-pp_summary_label <- function(text) grepl(paste0("^(the)?(grand|sub|overall|yearly|annual|genel|ara|yillik)?(total|totals|toplam|toplami|sum|average|mean|ortalama)",
-  "(demand|sales|talep|satis)?[0-9]*$|^(toplam|genel)(talep|satis|toplam)[0-9]*$"), ap_header_key(text))
+# Names of rows that add up or average the rows above them. A year may follow after a space (Total 2026). Any other
+# number belongs to a code, so an item named SUM-123 stays an item.
+pp_summary_label <- function(text) {
+  text <- sub("[[:space:]]+[-(/]?[[:space:]]*(19|20)[0-9]{2}[):]*[[:space:]]*$", "", text)
+  grepl(paste0("^(the)?(grand|sub|overall|yearly|annual|genel|ara|yillik)?(total|totals|toplam|toplami|sum|average|mean|ortalama)",
+    "(demand|sales|talep|satis)?$|^(toplam|genel)(talep|satis|toplam)$"), ap_header_key(text))
+}
 
 # The rows at the end of a table that summarize it (Total | 360). labels: the first filled cell of every row.
 # At least one row stays in the table.

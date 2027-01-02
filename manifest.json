@@ -2561,7 +2561,7 @@
       "checksum": "cefa5f7311b820284bae6f871c515212"
     },
     "R/data_management.R": {
-      "checksum": "832568e30868ce88990d1998431f68df"
+      "checksum": "d1c0efea6cca21cd91950334b2a8ac0f"
     },
     "R/editable_tables.R": {
       "checksum": "4f969a3d19a2a4fd7d6a7428797ca414"
@@ -2606,7 +2606,7 @@
       "checksum": "9a076ce0570e97c6aa805a00bc07d48d"
     },
     "R/inventory.R": {
-      "checksum": "fa12b4981aa490819c50b2d966254b93"
+      "checksum": "7253ac28a85a2db58a2a7ed4f3990610"
     },
     "R/inventory_core.R": {
       "checksum": "f0b52391ac79e1ca96be1aecb129ad62"

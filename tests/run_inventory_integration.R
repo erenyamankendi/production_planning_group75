@@ -294,4 +294,30 @@ local({
     }
   })
   cat("PASS B21 Text codes keep their zeros, numeric codes are shown with advice.\n")
+  # Second check of January 2027: B23 to B25.
+  for (name in c("Reorder_point", "Order_frequency", "Order_date", "Setup_time", "Holding_rate", "Production_cost_center", "Supplier_lead", "Tedarikci"))
+    stopifnot(identical(names(guess("Item_code", "Demand", "Unit_cost", name)), c("code", "demand", "unit_cost")))
+  for (name in c("Order cost", "Cost per order", "Setup cost ($)", "Sipariş maliyeti", "Sipariş verme maliyeti", "Setup"))
+    stopifnot(guess("Item_code", "Demand", "Unit_cost", name)[["order_cost"]] == name)
+  stopifnot(guess("Item", "Demand", "Cost", "Annual holding cost")[["holding"]] == "Annual holding cost",
+    guess("Item", "Demand", "Cost", "Lead_days")[["lead_time"]] == "Lead_days", guess("Item", "Demand", "Cost", "Daily production")[["production"]] == "Daily production",
+    !nzchar(inv_guess_columns(c("Item", "Order_quantity", "Total_cost"))$demand), !nzchar(inv_guess_columns(c("Item", "Demand", "Total_cost"))$unit_cost))
+  shiny::testServer(inventory_server, {
+    do.call(session$setInputs, utils::modifyList(defaults, list(order_cost = 10, holding_mode = "rate", holding_rate = 20, lead_time = 0, item_source = "file", abc_source = "file")))
+    for (name in c("reorder", "frequency")) {
+      session$setInputs(file = excel_test(name), item = "1")
+      use_suggested_columns(session, name, "Sheet1")
+      stopifnot(eoq()$q == 100, eoq_all()$S == 10, eoq_all()$Q == 100)
+    }
+    session$setInputs(file = excel_test("missingCode"), item = "2")
+    use_suggested_columns(session, "missingCode", "Sheet1")
+    stopifnot(grepl("code is empty in the file \\(row 2\\)", conditionMessage(eoq())), grepl("row 2", conditionMessage(abc())),
+      identical(is.na(eoq_all()$Q), c(FALSE, TRUE)), grepl("code is empty", eoq_all()$Status[2]), grepl("no code, row 2", html(output$item_picker)))
+    session$setInputs(item = "1")
+    stopifnot(eoq()$q == 64)
+    session$setInputs(file = excel_test("summaryCode"))
+    use_suggested_columns(session, "summaryCode", "Sheet1")
+    stopifnot(identical(items()$code, c("A", "SUM-123")), sum(abc()$table$volume %||% abc()$table[[grep("volume", names(abc()$table))[1]]]) == 2020)
+  })
+  cat("PASS B23, B24, B25 only cost columns give S, an item needs a code, SUM-123 is an item.\n")
 })

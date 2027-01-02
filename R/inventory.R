@@ -184,12 +184,17 @@ inv_demand_columns <- function(headers) {
 }
 
 # The file column for every field. Whole names come first for all fields, and only then parts of names, so
-# Production_rate is never taken as a product code. The attribute "unclear" lists fields with several matches.
+# Production_rate is never taken as a product code. A part of a name counts only with the word that says what it
+# measures: Reorder_point and Order_frequency are not ordering costs, Holding_rate is not a cost per unit. The attribute "unclear" lists fields with several matches.
 inv_guess_columns <- function(headers) {
   key <- ap_header_key(sub(ap_unit_suffix_pattern, "", headers, perl = TRUE))
   parts <- list(code = "^(?!.*(cost|price|demand|rate|maliyet|fiyat|talep)).*(item|code|sku|part|product(?!ion)|name|kod)",
-    order_cost = "order(?!quantity|qty)|setup|siparismaliyet", holding = "hold|carry", production = "production|prodrate|uretimhiz", lead_time = "lead|temin|tedarik",
-    demand = "demand|usage|quantity|qty|sales|talep", unit_cost = "unitcost|price|cost|value|maliyet|fiyat")
+    order_cost = "^(?!.*(hold|carry|unit|birim|rate|percent)).*((order|setup|siparis|hazirlik).*(cost|maliyet)|cost.*(order|setup))|^(setup|ordering)$",
+    holding = "^(?!.*(rate|percent|oran)).*((hold|carry|stoktut|bulundurma).*(cost|maliyet)|cost.*(hold|carry))|^(holding|carrying)$",
+    production = "production(rate|speed|capacity|per|$)|prodrate|uretimhiz",
+    lead_time = "^(?!.*(demand|talep)).*(lead(time|day|week|month)|(temin|tedarik).*sure)",
+    demand = "^(?!.*(order|hand|safety|lead|siparis|temin)).*(demand|usage|quantity|qty|sales|talep)",
+    unit_cost = "^(?!.*(order|setup|hold|carry|total|siparis|toplam)).*(unitcost|price|cost|value|maliyet|fiyat)")
   guess <- stats::setNames(as.list(rep("", length(parts))), names(parts))
   unclear <- list()
   assign_field <- function(field, hits) {
@@ -228,6 +233,7 @@ inv_items_table <- function(raw, mapping) {
 # An item of the file needs its own demand and unit cost. The boxes on the page fill in only the optional values
 # (S, h, production rate, lead time), so an order is never based on another item's demand.
 inv_check_item <- function(row) {
+  if (is.na(row$code) || !nzchar(row$code)) inv_stop("The item code is empty in the file (row ", rownames(row), "). Enter it under Check or edit data.")
   missing <- Filter(function(field) is.na(row[[field]]), c("demand", "unit_cost"))
   if (length(missing)) inv_stop(paste(inv_item_fields[missing], collapse = " and "), if (length(missing) > 1L) " are" else " is",
     " empty in the file for item ", row$code, ". Enter it under Check or edit data.")
@@ -444,7 +450,8 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       data <- items()
       if (is.null(source_file())) return(shiny::helpText("Choose a file with an item list under Data source."))
       if (failed(data)) return(NULL)
-      shiny::selectInput(ns("item"), "Item", stats::setNames(seq_len(nrow(data)), data$code))
+      shiny::selectInput(ns("item"), "Item", stats::setNames(seq_len(nrow(data)),
+        ifelse(is.na(data$code) | !nzchar(data$code), sprintf("(no code, row %d)", seq_len(nrow(data))), data$code)))
     })
 
     # ---- single-item inputs (manual or from the selected file row)

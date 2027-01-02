@@ -845,8 +845,8 @@ local({
     left <- attr(data, "pp_left_out")
     stopifnot(nrow(data) == 8L, is.numeric(data$Period), left$row == 10L, left$text == "Total | 360", left$kind == "summary",
               nrow(read_excel("total", keep_summary = TRUE)) == 9L)
-    stopifnot(all(pp_summary_label(c("Total", "Grand Total:", "TOPLAM", "Genel Toplam", "Ara toplam", "Ortalama", "Total 2026"))),
-              !any(pp_summary_label(c("Jan", "Totally new item", "Total station", "Sumac", "A-1", "Meaning"))))
+    stopifnot(all(pp_summary_label(c("Total", "Grand Total:", "TOPLAM", "Genel Toplam", "Ara toplam", "Ortalama", "Total 2026", "Toplam (2026)", "Total - 2026"))),
+              !any(pp_summary_label(c("Jan", "Totally new item", "Total station", "Sumac", "A-1", "Meaning", "SUM-123", "SUM123", "Total 5", "TOTAL-2026"))))
     path <- tempfile(fileext = ".csv"); writeLines(c("Period;Demand", "1;10,5", "2;20,5", "Toplam;31"), path)
     data <- pp_read_dataset(path, "total.csv")
     stopifnot(identical(data$Period, 1:2), identical(data$Demand, c(10.5, 20.5)), attr(data, "pp_left_out")$row == 4L)
