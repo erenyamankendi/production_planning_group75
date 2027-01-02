@@ -4,14 +4,14 @@ pp_library_uses <- c(forecasting = "Forecasting", aggregate = "Aggregate Plannin
                      inventory = "Inventory Planning (item list)", newsvendor = "Inventory Planning (newsvendor)",
                      facility_layout = "Facility Layout", facility_location = "Facility Location")
 
-# Suggest a section from the column names. The user can change the suggestion.
+# Suggest a section from the column names. The user can change the suggestion. Names that only look like those of a section
+# count as well, because the section then asks for the column. Another worksheet would give a result for other data.
 pp_guess_use <- function(data) {
   if (!is.data.frame(data) || !ncol(data)) return("none")
   columns <- inv_demand_columns(names(data))
   if (columns$exact) return("newsvendor")
-  item <- inv_guess_columns(names(data))
-  if (nzchar(item[["code"]]) && nzchar(item[["unit_cost"]])) return("inventory")
-  if (all(nzchar(ap_guess_columns(data)[c("demand", "days")]))) return("aggregate")
+  if (pp_likely_items(names(data))) return("inventory")
+  if (all(lengths(ap_likely_columns(names(data))[c("demand", "days")]))) return("aggregate")
   # Every form that fits can belong to the same section, also when the table itself is not clear.
   facility <- unique(vapply(c(facility_guess_table(data), facility_fits(data)), facility_section_of, character(1)))
   facility <- facility[nzchar(facility)]
@@ -30,7 +30,7 @@ pp_library_read <- function(path, name, sheet = NULL) {
   use <- pp_guess_use(text)
   item <- inv_guess_columns(names(text))
   readable <- identical(facility_guess_table(text), "relations") ||
-    (use == "inventory" && nzchar(item$demand) && any(grepl("[0-9]", text[[item$demand]])))
+    (use == "inventory" && any(grepl("[0-9]", unlist(text[intersect(names(text), c(item$demand, attr(item, "unclear")$demand))]))))
   if (readable) text else data
 }
 

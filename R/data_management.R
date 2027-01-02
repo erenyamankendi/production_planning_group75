@@ -472,7 +472,7 @@ pp_csv_types <- function(data, mark = ".", first_is_code = FALSE) {
     ap_header_key(names(data)))
   # Item A can also be a series, so only names that are codes for certain keep forms such as 1.10.
   code <- grepl("(code|kod|kodu|sku|id|no)$", ap_header_key(names(data))) | (first_is_code & seq_along(data) == 1L) |
-    ap_header_key(names(data)) %in% c(inv_header_names$code, "department", "machine", "site", "factor", "job", "bolum", "makine")
+    ap_header_key(names(data)) %in% c(pp_item_columns$code, "department", "machine", "site", "factor", "job", "bolum", "makine")
   zeros <- character()
   for (j in seq_along(data)) {
     text <- trimws(data[[j]])
@@ -871,16 +871,16 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       }
       invisible()
     }
-    # A demand column that holds a wrong cell is never replaced by another number column such as Price.
-    # The series then stays empty until the user corrects the cell or chooses a series.
+    # A column that holds wrong cells or texts is never replaced by another number column such as Price. Without a known name,
+    # the series is clear only when the table holds the periods and one column of numbers. Otherwise the user chooses.
     update_target <- function(data, period, selected) {
       numeric_columns <- names(data)[vapply(data, function(x) is.numeric(x) && !inherits(x, c("Date", "POSIXt")), logical(1))]
       candidates <- setdiff(numeric_columns, period)
       if (is.null(selected) || !selected %in% candidates) {
         demand <- pp_demand_column(data, period)
         # Without column names nothing tells the demand from the periods, so the user chooses.
-        selected <- if (isTRUE(rv$source$no_header)) character() else if (length(demand)) intersect(demand, candidates)
-          else if (is.null(pp_wrong_number(data, period))) utils::head(candidates, 1L) else character()
+        selected <- if (isTRUE(rv$source$no_header)) character() else if (length(demand)) intersect(if (length(demand) == 1L) demand, candidates)
+          else if (length(candidates) == 1L && !length(setdiff(names(data), c(period, candidates)))) candidates else character()
       }
       shiny::updateSelectInput(session, "target", selected = if (length(selected)) selected else "",
         choices = if (length(selected)) candidates else c("Choose a series" = "", stats::setNames(candidates, candidates)))
@@ -919,20 +919,10 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
                           decimal = attr(result, "pp_decimal"),
                           decimal_detected = identical(input$decimal, "auto") || tolower(tools::file_ext(file$name)) == "xlsx")
         columns <- names(result)
-        headers <- tolower(columns)
-        day_column <- columns[match("day", headers)]
-        cars_column <- columns[match("cars", headers)]
-        # A series chosen for an earlier file is not a choice for this one.
-        target <- known$target
-        if (!is.na(day_column) && !is.na(cars_column)) {
-          period <- day_column
-          target <- cars_column
-        } else {
-          period <- pp_guess_period_column(result, previous = input$period_column)
-        }
+        period <- pp_guess_period_column(result, previous = input$period_column)
         shiny::updateSelectInput(session, "period_column",
           choices = c("Use row order" = "", stats::setNames(columns, columns)), selected = period)
-        update_target(result, period, target)
+        update_target(result, period, known$target) # A series chosen for an earlier file is not a choice for this one.
         sync_time_unit(result, period, new_upload = TRUE)
       }
       rv$revision <- rv$revision + 1L
@@ -973,7 +963,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
       # A text column becomes numeric once its last wrong value is corrected. Codes such as 007 stay text.
       if (series) {
         data[[column]] <- pp_edited_column(data[[column]], names(data)[column], names(data)[column] %in% rv$source$unclear)
-        if (is.numeric(data[[column]])) update_target(data, input$period_column, if (nzchar(input$target %||% "")) input$target else names(data)[column])
+        if (is.numeric(data[[column]])) update_target(data, input$period_column, if (nzchar(input$target %||% "")) input$target)
       }
       rv$data <- data
       pp_show_cell(session, "table", info, data[[column]][row])
@@ -1087,7 +1077,7 @@ data_management_server <- function(id, library = NULL, reset = NULL) {
             "or store the cells of this column as numbers in Excel and upload the file again."), unclear[1L], text, cell, place(cell, unclear[1L]),
             format(as.numeric(sub(",", ".", text, fixed = TRUE)), digits = 15), gsub("[.,]", "", text)))
         }
-        wrong <- if (length(demand) && !demand %in% commas) pp_wrong_cell(rv$data, demand)
+        wrong <- if (length(demand) == 1L && !demand %in% commas) pp_wrong_cell(rv$data, demand)
         if (is.null(wrong)) wrong <- pp_wrong_number(rv$data, input$period_column)
         if (!is.null(wrong)) {
           others <- setdiff(names(rv$data)[vapply(rv$data, function(x) is.numeric(x) && !inherits(x, c("Date", "POSIXt")), logical(1))], input$period_column)
@@ -1179,13 +1169,8 @@ pp_typed_time <- function(text) {
   else as.POSIXct(NA)
 }
 
-# The column that holds the demand by its name, or character(). The order of the names decides when there are several.
-pp_demand_names <- c("demand", "talep", "sales", "satış", "satis", "failures", "cars", "value")
-pp_demand_column <- function(data, period_column = NULL) {
-  columns <- setdiff(names(data), period_column)
-  found <- match(pp_demand_names, tolower(trimws(columns)))
-  columns[utils::head(found[!is.na(found)], 1L)]
-}
+# The columns that hold a demand by their names. The user chooses when there are several.
+pp_demand_column <- function(data, period_column = NULL) pp_fitting_columns(setdiff(names(data), period_column), list(pp_series_columns))[[1L]]
 
 # Which cells of a text column are not numbers. In a column that uses the decimal comma, 10,5 is a number.
 pp_not_numbers <- function(values) {

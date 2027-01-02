@@ -2522,7 +2522,7 @@
       "checksum": "e5dc3f3d371b0e347a39543879c84dad"
     },
     "R/aggregate_inputs.R": {
-      "checksum": "e38a2311f24ebbb25ce5a587ee5e1ff7"
+      "checksum": "cf376aaee5ef9202dc1c55fbadf02ed3"
     },
     "R/aggregate_lp.R": {
       "checksum": "74b568e3d8c87d201e030f0fa1460f92"
@@ -2534,7 +2534,7 @@
       "checksum": "ef1f85fa9ae0e14041c69d603712f9fd"
     },
     "R/aggregate_planning.R": {
-      "checksum": "4c282e3e2f182aed7d2f29af094c3c46"
+      "checksum": "842f3aac439b9a78bb4c214261e798ee"
     },
     "R/aggregate_results.R": {
       "checksum": "c427ddb632e6c86a4fe9886b6d5ae837"
@@ -2554,14 +2554,17 @@
     "R/chart_tools.R": {
       "checksum": "1df53017a0dfc5d015c7170d2dad0cfb"
     },
+    "R/column_names.R": {
+      "checksum": "5005dde30ca53d62e9fd479c9b153d4c"
+    },
     "R/data_editor.R": {
       "checksum": "fb626b385fb2f9adefab5d428ba99924"
     },
     "R/data_library.R": {
-      "checksum": "2c0cb13025a13ffcd278748e3ab628e7"
+      "checksum": "5ae159e1454cee20bc77db31705c2159"
     },
     "R/data_management.R": {
-      "checksum": "785c520366bb88755c05d61f21ff93fc"
+      "checksum": "a1aa72b066c049cbb9cc5acb2ea80ff8"
     },
     "R/editable_tables.R": {
       "checksum": "4f969a3d19a2a4fd7d6a7428797ca414"
@@ -2573,7 +2576,7 @@
       "checksum": "142b5b36ac460564f44217970007457e"
     },
     "R/facility_files.R": {
-      "checksum": "f8e4f9575d4258969250815753f23eb7"
+      "checksum": "f240e5a190271ee1a82c1d8603ece63e"
     },
     "R/facility_inputs.R": {
       "checksum": "df9fdc161b1571cdee7ab295ad7c8c61"
@@ -2606,7 +2609,7 @@
       "checksum": "9a076ce0570e97c6aa805a00bc07d48d"
     },
     "R/inventory.R": {
-      "checksum": "77a1c855b0363d202258f289d95a6724"
+      "checksum": "45667a7e66619656152b971c612c7f99"
     },
     "R/inventory_core.R": {
       "checksum": "3be297a5acfdfbf8af2b976d85af38fd"
@@ -2636,7 +2639,7 @@
       "checksum": "b3dc7ef3847deb172ec15eaabccb1043"
     },
     "README.md": {
-      "checksum": "68fa6fe6bb4a821a15dd66075aa1f731"
+      "checksum": "2ea056ba0a09dcf61ffe8f6c119a8983"
     },
     "app.R": {
       "checksum": "4c51324bbf2e1677ad116d23366f09d9"

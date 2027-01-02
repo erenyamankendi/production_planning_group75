@@ -199,9 +199,14 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
     shiny::observeEvent(input$days_from_file, {
       rows <- forecast_rows()
       data <- imported()
-      column <- if (is.data.frame(data)) ap_guess_columns(data)[["days"]] else ""
-      if (!nzchar(column)) return(shiny::showNotification("Choose a planning file with a working days column first (Excel or CSV file).", type = "warning"))
-      days <- suppressWarnings(as.numeric(data[[column]]))
+      column <- input$days_column %||% ""
+      if (!is.data.frame(data) || !column %in% names(data)) return(shiny::showNotification("Choose a planning file and its working time column first (Excel or CSV file).", type = "warning"))
+      if (!nzchar(unit_text(input$days_unit))) return(shiny::showNotification(sprintf(
+        "The column %s does not say its unit. Choose Excel or CSV file above and enter the working time unit under Units first.", column), type = "warning"))
+      factor <- if (days_conversion()) input$days_factor else 1
+      if (!length(factor) || !is.finite(factor) || factor <= 0) return(shiny::showNotification(sprintf(
+        "The column %s is in %s. Choose Excel or CSV file above and enter the conversion to working days under Units first.", column, unit_text(input$days_unit)), type = "warning"))
+      days <- suppressWarnings(as.numeric(data[[column]])) * factor
       if (length(days) < nrow(rows)) return(shiny::showNotification(sprintf("The file has %d rows, but the forecast has %d periods.", length(days), nrow(rows)), type = "warning"))
       rows$days <- days[seq_len(nrow(rows))]
       set_forecast(rows)
@@ -281,13 +286,16 @@ aggregate_planning_server <- function(id, forecast_offer = NULL, show_planning =
       shiny::updateTextInput(session, "demand_unit", value = unit)
       shiny::updateTextInput(session, "planning_unit", value = unit)
     })
-    shiny::observeEvent(list(reset_count(), file_data(), input$days_column), {
+    days_unit <- function() {
       data <- file_data()
       shiny::req(is.data.frame(data), input$days_column %in% names(data))
       unit <- ap_detect_units(data, "", input$days_column)[["days"]]
-      if (!nzchar(unit)) unit <- "days"
+      if (!nzchar(unit) && "day" %in% pp_header_times(input$days_column)) unit <- "days" # Working time alone can be hours, so the unit is asked.
       shiny::updateTextInput(session, "days_unit", value = unit)
-    })
+    }
+    shiny::observeEvent(list(reset_count(), file_data(), input$days_column), days_unit())
+    # The box is shared with the manual table, which is in days.
+    shiny::observeEvent(input$source, if (identical(input$source, "file") && unit_text(input$days_unit) %in% c("", "days")) days_unit())
     demand_conversion <- shiny::reactive({
       source <- unit_text(input$demand_unit)
       target <- unit_text(input$planning_unit)

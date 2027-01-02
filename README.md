@@ -115,6 +115,18 @@ target cells are intentionally empty. Sorting and deletion require explicit
 user actions. Invalid, duplicate or irregular periods are reported with the
 row concerned rather than silently changed.
 
+A column gets its meaning only from the list of accepted names in
+`R/column_names.R`, in English and Turkish, with or without a unit such as
+(USD) or ($/unit). Upper and lower case, spaces, `_` and `-` make no difference.
+No part of a name is enough: Order cancellation cost is not read as the ordering
+cost. When no name or more than one name fits, the app asks for the column. It names
+the columns of an item list that it does not use. Newsvendor and Site costs have no
+box to choose a column, so they can use a similar name (Demand (copies)) and then
+say on the page how the column is read. In Forecasting, the only column next to the
+periods needs no name. A name that states
+a time unit (Monthly demand) has to agree with the unit chosen on the page. All
+money values of a file have to be in one currency.
+
 Within **Forecasting**, open **Forecast**, choose a method (grouped as stationary,
 trend, seasonal and Box-Jenkins), set its parameters and click **Run Forecast**.
 Changing data or settings invalidates old results. **Periods ahead to
@@ -286,6 +298,9 @@ with an error when a test fails or something is missing. `--r-only` leaves the
 browser out. `RSCRIPT` names R when `Rscript` is not on the PATH. The tests run on a
 copy and do not change the project. `tests/run_findings_*.R` and
 `tests/browser/findings.test.js` hold the checks for findings B26 to B55.
+`tests/run_column_names.R` builds more than 60,000 column names from words,
+separators, letter case, units and misleading words, and checks that each is read
+as the right quantity, or that the app asks or says how it is read.
 
 Run `Rscript --vanilla tests/run_tests.R` from the repository folder.
 The suite checks numerical reference cases, initialization, period validation,
@@ -312,6 +327,7 @@ forecasting methods on the example series.
 - `R/app_shell.R`: start page, side menu, Reset and the list of features added by the group.
 - `R/data_library.R` and `R/data_editor.R`: shared files and the editing of file data in a section.
 - `R/data_management.R`: file reading, the data box of Forecasting and period validation.
+- `R/column_names.R`: the accepted column names of every section.
 - `R/chart_tools.R`: charts with values under the pointer and a large window.
 - `R/forecast_core.R`: calculation functions independent of the interface.
 - `R/forecasting.R` and `R/forecast_compare.R`: forecasting screens and the comparison of methods.

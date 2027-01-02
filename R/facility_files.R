@@ -34,9 +34,12 @@ facility_fits <- function(data) {
     if (!anyNA(axes) && !machines && length(cells(axes)) && !anyNA(suppressWarnings(as.numeric(cells(axes)))))
       if ("load" %in% keys) "points" else if (startsWith(keys[1L], "dep")) "centroids" else "candidates",
     if ("weight" %in% keys) "factors",
-    if (any(startsWith(keys, "fixed")) && any(startsWith(keys, "variable"))) "site_costs",
+    if (all(lengths(facility_cost_columns(names(data))))) "site_costs",
     if (machines) "machine_costs")
 }
+# The fixed and the variable cost of the sites: known names and names that begin with Fixed or Variable.
+facility_cost_columns <- function(headers) lapply(stats::setNames(nm = names(pp_site_cost_columns)), function(field)
+  which(pp_header_key(headers) %in% pp_site_cost_columns[[field]] | grepl(pp_likely_parts$site_costs[[field]], pp_header_key(headers))))
 facility_named_first <- function(data) grepl("^(name|site|candidate|point|location)", tolower(trimws(names(data)[1L])))
 
 # Recognizes a table by its columns alone. Returns the table name, or "" when nothing fits or two forms fit equally well.
@@ -75,7 +78,8 @@ facility_table_conflict <- function(id, data, tables) {
 }
 
 # Puts the columns that a table needs first and under their usual names. They are found by name, so their order in the
-# file does not matter. Stops when one is missing or when a name appears twice.
+# file does not matter. Stops when one is missing or when a name appears twice. The attribute "read_as" names site costs whose
+# name is not a known one.
 facility_order_columns <- function(data, table) {
   if (is.null(table$fields)) {
     if (tolower(trimws(names(data)[1L])) != tolower(table$first)) names(data)[1L] <- table$first
@@ -84,7 +88,7 @@ facility_order_columns <- function(data, table) {
   # Excel columns with the same name are read as "Site (A)" and "Site (C)".
   plain <- sub(" [(][A-Z]{1,3}[)]$", "", names(data))
   keys <- tolower(trimws(ifelse(plain %in% plain[duplicated(plain)], plain, names(data))))
-  found <- lapply(c(table$first, table$fields), function(field) which(if (field %in% c("Fixed", "Variable")) startsWith(keys, tolower(field)) else keys == tolower(field)))
+  found <- lapply(c(table$first, table$fields), function(field) facility_cost_columns(keys)[[field]] %||% which(keys == tolower(field)))
   names(found) <- c(table$first, table$fields)
   needs <- sprintf("The table needs the columns %s.", paste(names(found), collapse = ", "))
   twice <- names(found)[lengths(found) > 1L]
@@ -99,8 +103,10 @@ facility_order_columns <- function(data, table) {
     if (is.na(found[[1L]])) stop(sprintf("the column %s is missing. %s", table$first, needs), call. = FALSE)
   }
   order <- unlist(found)
+  read_as <- unlist(lapply(intersect(names(found), names(pp_site_cost_columns)), function(field)
+    if (!pp_header_key(names(data)[found[[field]]]) %in% pp_site_cost_columns[[field]]) pp_read_as(names(data)[found[[field]]], field)))
   names(data)[order] <- names(found)
-  data[c(order, setdiff(seq_along(data), order))]
+  structure(data[c(order, setdiff(seq_along(data), order))], read_as = read_as)
 }
 
 facility_key <- function(x) gsub("[_[:space:]]+", " ", tolower(trimws(x)))
@@ -176,7 +182,7 @@ facility_read_file <- function(path, name, tables) {
   excel <- tolower(tools::file_ext(name)) == "xlsx"
   sheets <- if (excel) readxl::excel_sheets(path) else tools::file_path_sans_ext(basename(name))
   found <- list()
-  rejected <- left_out <- open <- character()
+  rejected <- left_out <- open <- read_as <- character()
   own <- if ("trips" %in% names(tables)) "facility_layout" else "facility_location"
   for (sheet in sheets) {
     read <- function(codes = TRUE) pp_read_dataset(path, name, sheet = if (excel) sheet, text_numbers = FALSE, first_is_code = codes)
@@ -216,6 +222,7 @@ facility_read_file <- function(path, name, tables) {
     checked <- facility_table_problem(id, text, tables)
     if (nzchar(checked$problem)) { rejected <- c(rejected, sprintf("%s: %s", sheet, checked$problem)); next }
     if (checked$open) open <- c(open, id)
+    read_as <- c(read_as, attr(ordered, "read_as"))
     if (length(left) && nrow(left)) left_out <- c(left_out, sprintf("%s, row %d (%s)", sheet, left$row, left$text))
     found[[id]] <- text
   }
@@ -235,6 +242,7 @@ facility_read_file <- function(path, name, tables) {
   }
   attr(found, "rejected") <- rejected
   attr(found, "left_out") <- left_out
+  attr(found, "read_as") <- read_as
   attr(found, "open") <- open
   found
 }
@@ -354,6 +362,7 @@ facility_source_server <- function(input, output, session, library, use, tables,
       if (length(changed)) sprintf(" %s now %s the same names as the file.", facility_list(sheets[changed]), if (length(changed) == 1L) "lists" else "list"),
       if (length(plan$lost)) " Undo below the table brings the deleted values back.",
       if (length(open)) sprintf(" Fill in the highlighted cells: %s.", paste(sheets[names(tables) %in% open], collapse = ", "))), refused(plan$found),
+      lapply(attr(plan$found, "read_as"), function(note) shiny::div(class = "alert alert-warning", note)),
       if (length(left_out)) shiny::p(class = "help-block", sprintf("Rows not imported, because they look like a total or a note: %s.", paste(left_out, collapse = "; "))))
   })
   output$tables_file <- shiny::downloadHandler(filename = paste0(gsub("_", "-", use), "-tables.xlsx"), content = function(file) {

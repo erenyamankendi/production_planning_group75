@@ -21,28 +21,15 @@ ap_header_words <- function(header) {
   lapply(strsplit(tolower(header), "[^a-z0-9]+", useBytes = TRUE), function(words) words[nzchar(words)])
 }
 
-ap_days_headers <- c("daycount", "days", "workingday", "workingdays", "workday", "workdays",
-                     "businessdays", "numberofworkingdays", "numberofworkdays",
-                     "calismagunu", "calismagunleri", "calismagunusayisi", "isgunu", "isgunleri", "isgunusayisi", "gunsayisi")
-ap_hours_headers <- c("workinghour", "workinghours", "workhour", "workhours", "numberofworkinghours",
-                      "calismasaati", "calismasaatleri", "issaati", "mesaisaati")
-
+# A unit in brackets is not part of the name. Other words in brackets are, so Demand (lost) is not the demand. Demand (min)
+# next to Demand (max) is not a unit either, so columns that differ only in their brackets are left to the user.
 ap_guess_columns <- function(data) {
-  columns <- names(data)
-  keys <- ap_header_key(sub(ap_unit_suffix_pattern, "", columns, perl = TRUE))
-  roles <- list(
-    period = c("period", "periodname", "periodnames", "periodlabel", "month", "monthname",
-               "quarter", "week", "year", "day", "date", "time",
-               "donem", "donemadi", "tarih", "ay", "hafta", "ceyrek", "yil"),
-    demand = c("demand", "demandforecast", "demandforecasts", "forecastdemand", "forecasteddemand",
-               "forecast", "forecasts", "talep", "taleptahmini", "tahmin", "tahminler", "tahminedilentalep"),
-    days = c(ap_days_headers, ap_hours_headers, "workingtime", "worktime", "calismasuresi")
-  )
-  vapply(roles, function(aliases) {
-    candidates <- columns[keys %in% aliases]
-    if (length(candidates) == 1L) candidates else ""
+  vapply(ap_likely_columns(names(data)), function(columns) {
+    hint <- regmatches(columns, regexec(ap_unit_suffix_pattern, columns, perl = TRUE))
+    if (length(columns) == 1L && (!length(hint[[1L]]) || nzchar(ap_normalize_unit(paste0(hint[[1L]][2L], hint[[1L]][3L]))))) columns else ""
   }, character(1))
 }
+ap_likely_columns <- function(columns) lapply(pp_planning_columns, function(names) columns[pp_header_key(sub(ap_unit_suffix_pattern, "", columns, perl = TRUE)) %in% names])
 
 ap_normalize_unit <- function(value, explicit = FALSE) {
   value <- gsub("[[:space:]]+", " ", trimws(value))
@@ -91,9 +78,9 @@ ap_detect_units <- function(data, demand_column, days_column) {
     declared <- c(suffix, vapply(metadata, ap_normalize_unit, character(1), explicit = TRUE, USE.NAMES = FALSE))
     declared <- declared[nzchar(declared) & !duplicated(tolower(declared))]
     if (length(declared) == 1L) return(declared)
-    if (!length(declared) && infer_time_unit && !nzchar(unit_hint)) {
-      if (ap_header_key(column) %in% ap_days_headers) return("days")
-      if (ap_header_key(column) %in% ap_hours_headers) return("hours")
+    if (!length(declared) && infer_time_unit) {
+      if (ap_header_key(sub(ap_unit_suffix_pattern, "", column, perl = TRUE)) %in% ap_days_headers) return(if (nzchar(unit_hint)) "" else "days")
+      if (ap_header_key(column) %in% ap_hours_headers || "hour" %in% pp_header_times(column)) return("hours")
     }
     ""
   }

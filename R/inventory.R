@@ -27,7 +27,7 @@ inventory_ui <- function(id) {
       pp_help("An item list has one row per item with its code, demand and unit cost.",
         "S, h, production rate and lead time can be added per item. The boxes on the page fill in what the file does not give.")),
     shiny::div(class = "pp-source-data", shiny::uiOutput(ns("worksheet_ui")), shiny::uiOutput(ns("file_status")), shiny::uiOutput(ns("left_out")),
-      show_in("output.has_items === 'yes'", pp_more("Which columns should the app read?", shiny::uiOutput(ns("mapping_ui"))),
+      show_in("output.has_items === 'yes'", shiny::tagAppendAttributes(id = ns("columns"), pp_more("Which columns should the app read?", shiny::uiOutput(ns("mapping_ui")))),
         pp_edit_ui(ns, "edit", "Inventory Planning")))))
 
   item <- show_in(single_item, panel(shiny::h4("Item"),
@@ -155,89 +155,59 @@ inv_item_fields <- c(code = "Item code", demand = "Demand", unit_cost = "Unit co
   order_cost = "Ordering / setup cost S", holding = "Holding cost h (per unit per year)",
   production = "Production rate P", lead_time = "Lead time")
 
-inv_header_names <- list(
-  code = c("itemcode", "item", "itemno", "itemid", "itemname", "code", "sku", "part", "partno", "partnumber", "product",
-    "productcode", "productid", "productname", "name", "kod", "urunkodu", "urun", "urunadi", "stokkodu", "malzemekodu", "malzeme"),
-  demand = c("demand", "annualdemand", "usage", "annualusage", "quantity", "qty", "sales", "talep", "yilliktalep", "satis", "miktar"),
-  unit_cost = c("unitcost", "cost", "unitprice", "price", "unitvalue", "value", "birimmaliyet", "maliyet", "birimfiyat", "fiyat"),
-  order_cost = c("orderingcost", "ordercost", "setupcost", "orderingsetupcost", "costperorder", "costpersetup", "orderingcostperorder",
-    "setupcostpersetup", "siparismaliyeti", "siparisvermemaliyeti", "siparisbasinamaliyet", "hazirlikmaliyeti"),
-  holding = c("holdingcost", "carryingcost", "stoktutmamaliyeti", "eldebulundurmamaliyeti"),
-  production = c("productionrate", "prodrate", "production", "uretimhizi"),
-  lead_time = c("leadtime", "lead", "teminsuresi", "tedariksuresi"))
-
-# Columns of a demand distribution, used by the file list and by Newsvendor. Whole names come first and single
-# words of names (Demand in units, Order frequency) only when no whole name fits; Discount is not a count. exact: whole names were enough. likely: parts of names fit and there is no period column.
+# Columns of a demand distribution, used by the file list and by Newsvendor. Words of names (Demand in units, Order
+# frequency) count only when no known name fits, and the page then says how the column is read. exact: known names were
+# enough. likely: the words fit and there is no period column.
 inv_demand_columns <- function(headers) {
-  key <- ap_header_key(headers)
-  whole <- list(demand = c("demand", "talep"), probability = c("probability", "prob", "olasilik"),
-    frequency = c("frequency", "freq", "frekans", "count"))
-  parts <- c(demand = "^(demand|talep)", probability = "^(prob|olasilik)", frequency = "^(freq|frekans|counts?$)")
+  exact <- pp_fitting_columns(headers, pp_distribution_columns)
   words <- ap_header_words(headers)
-  exact <- lapply(whole, function(names) headers[key %in% names])
-  found <- lapply(names(whole), function(field) if (length(exact[[field]])) exact[[field]] else headers[vapply(words, function(word) any(grepl(parts[[field]], word)), logical(1))])
-  names(found) <- names(whole)
+  found <- lapply(stats::setNames(nm = names(exact)), function(field) if (length(exact[[field]])) exact[[field]] else
+    headers[vapply(words, function(word) any(grepl(pp_likely_parts$distribution[[field]], word)), logical(1))])
   # Next to a period column, Count or Customer count is a second series, not a distribution.
-  series <- any(key %in% ap_header_key(pp_period_names))
+  series <- any(ap_header_key(headers) %in% ap_header_key(pp_period_names))
   named <- length(exact$demand) > 0L && length(c(exact$probability, exact$frequency)) > 0L
   complete <- length(found$demand) > 0L && length(c(found$probability, found$frequency)) > 0L
   c(found, exact = named && !(series && !length(exact$probability) && identical(ap_header_key(exact$frequency), "count")),
-    likely = complete && !series)
+    likely = complete && !series, known = list(unlist(exact)))
 }
 
-# The file column for every field. Whole names come first for all fields, and only then parts of names, so
-# Production_rate is never taken as a product code. A part of a name counts only with the word that says what it
-# measures: Reorder_point and Order_frequency are not ordering costs, Holding_rate is not a cost per unit. The attribute "unclear" lists fields with several matches.
-# S is the cost of placing one order. A backorder or shortage cost, a total or yearly amount, a rate and a cost per
-# unit measure something else, so they are never suggested for it.
-inv_order_cost_headers <- function(headers) {
-  other <- paste("back.*", "short.*", "stockout.*", "stock", "lost", "penalt.*", "late", "delay.*", "total.*", "sum", "annual.*", "year.*", "month.*", "week.*",
-    "daily", "day", "hold.*", "carry.*", "unit.*", "rate.*", "percent.*", "point", "frequency", "quantity", "qty", "date", "time",
-    "toplam.*", "yillik", "yil", "aylik", "gunluk", "birim.*", "oran.*", "yuzde.*", "gecik.*", "eksik.*", "yoksatma", "kayip", "elde.*", "stok.*", sep = "|")
-  joined <- "back.?order|short|total|annual|yearly|toplam|yillik|percent|lost|penalt"
-  words <- ap_header_words(headers)
-  not_s <- grepl("%", headers, fixed = TRUE) | grepl(joined, ap_header_key(headers)) |
-    vapply(words, function(word) any(grepl(sprintf("^(%s)$", other), word)), logical(1))
-  order <- vapply(words, function(word) any(grepl("^(order(s|ing)?|setup|siparis.*|hazirlik.*)$", word)) || any(head(word, -1L) == "set" & tail(word, -1L) == "up"), logical(1))
-  cost <- vapply(words, function(word) any(grepl("^(costs?|maliyet.*|bedel.*)$", word)), logical(1))
-  list(whole = !not_s, part = !not_s & ((order & cost) | ap_header_key(headers) %in% c("setup", "ordering")))
-}
+# The file column for every field: "" when no header fits and "?" when several do. The user then chooses. The attribute
+# "unclear" lists these columns. Any name of an item can stand for its code, because no result depends on it.
 inv_guess_columns <- function(headers) {
-  key <- ap_header_key(sub(ap_unit_suffix_pattern, "", headers, perl = TRUE))
-  parts <- list(code = "^(?!.*(cost|price|demand|rate|maliyet|fiyat|talep)).*(item|code|sku|part|product(?!ion)|name|kod)",
-    order_cost = "", # by words, see inv_order_cost_headers()
-    holding = "^(?!.*(rate|percent|oran|total|toplam)).*((hold|carry|stoktut|bulundurma).*(cost|maliyet)|cost.*(hold|carry))|^(holding|carrying)$",
-    production = "^(?!.*(total|toplam)).*(production(rate|speed|capacity|per|$)|prodrate|uretimhiz)",
-    lead_time = "^(?!.*(demand|talep)).*(lead(time|day|week|month)|(temin|tedarik).*sure)",
-    demand = "^(?!.*(order|hand|safety|lead|siparis|temin)).*(demand|usage|quantity|qty|sales|talep)",
-    unit_cost = "^(?!.*(order|setup|hold|carry|total|siparis|toplam|short|stockout|penalt|lost|annual|yearly|yillik)).*(unitcost|price|cost|value|maliyet|fiyat)")
-  guess <- stats::setNames(as.list(rep("", length(parts))), names(parts))
-  unclear <- list()
-  assign_field <- function(field, hits) {
-    hits <- setdiff(hits, unlist(guess))
-    if (!length(hits)) return()
-    guess[[field]] <<- hits[1L]
-    if (length(hits) > 1L) unclear[[field]] <<- hits
-  }
-  ordering <- inv_order_cost_headers(headers)
-  for (field in names(parts)) {
-    found <- match(key, inv_header_names[[field]])
-    if (field == "order_cost") found[!ordering$whole] <- NA
-    assign_field(field, headers[order(found)][seq_len(sum(!is.na(found)))])
-  }
-  for (field in names(parts)) if (!nzchar(guess[[field]])) assign_field(field,
-    headers[if (field == "order_cost") ordering$part else grepl(parts[[field]], key, perl = TRUE)])
-  # A column that another field took by its whole name is not a second choice.
-  unclear <- Filter(function(hits) length(hits) > 1L, lapply(stats::setNames(names(unclear), names(unclear)), function(field)
-    c(guess[[field]], setdiff(unclear[[field]], unlist(guess)))))
+  found <- pp_fitting_columns(headers, pp_item_columns)
+  unclear <- found[lengths(found) > 1L & names(found) != "code"]
+  guess <- lapply(found, function(hits) if (length(hits)) hits[1L] else "")
+  guess[names(unclear)] <- "?"
   attr(guess, "unclear") <- unclear
   guess
+}
+inv_choose_text <- function(field, headers) sprintf("%s can come from the columns %s. Choose one under Which columns should the app read?",
+  inv_item_fields[[field]], paste(attr(inv_guess_columns(headers), "unclear")[[field]], collapse = ", "))
+
+# Stops while the user still has to choose the column of a needed field, or when a known name states another time unit than
+# the page: Monthly demand with Demand is given per year. times: the unit in which the page reads each of these fields.
+# In a name that the user chose, a time can mean something else (Demand last 12 months), so the page only says how it is read.
+inv_check_columns <- function(mapping, headers, fields, times) {
+  notes <- character()
+  for (field in fields) {
+    column <- mapping[[field]] %||% ""
+    if (column == "?") inv_stop(inv_choose_text(field, headers))
+    if (!nzchar(column) || is.null(times[[field]])) next
+    known <- length(pp_fitting_columns(column, pp_item_columns[field])[[1L]]) > 0L
+    other <- setdiff(pp_header_times(column, known), times[[field]])
+    if (length(other) && known) inv_stop("The column ", column, " states the time unit ", other[1L], ", but the page reads ",
+      inv_item_fields[[field]], " with the unit ", times[[field]], ". Change the unit under Time units, or convert the column.")
+    if (length(other)) notes <- c(notes, sprintf("The column %s is read with the time unit %s. Check that this is right.", column, times[[field]]))
+  }
+  notes
 }
 
 inv_items_table <- function(raw, mapping) {
   for (field in c("code", "demand", "unit_cost")) {
-    if (!nzchar(mapping[[field]] %||% "")) inv_stop("Select the ", inv_item_fields[[field]], " column of the item list.")
+    if (identical(mapping[[field]], "?")) inv_stop(inv_choose_text(field, names(raw)))
+    if (!nzchar(mapping[[field]] %||% "")) inv_stop("Select the ", inv_item_fields[[field]], " column of the item list under Which columns should the app read?")
   }
+  mapping[vapply(mapping, identical, logical(1), "?")] <- ""
   used <- unlist(mapping[nzchar(unlist(mapping))])
   if (anyDuplicated(used)) inv_stop("Each file column can be used for only one field.")
   codes <- raw[[mapping$code]]
@@ -429,11 +399,22 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
         lapply(names(inv_item_fields), function(field) {
           label <- inv_item_fields[[field]]
           if (field %in% c("code", "demand", "unit_cost")) label <- paste(label, "(required)")
-          shiny::selectInput(ns(paste0("col_", field)), label, choices, selected = guess[[field]])
+          shiny::selectInput(ns(paste0("col_", field)), label, c(if (guess[[field]] == "?") c("Choose a column" = "?"), choices), selected = guess[[field]])
         }))
+    })
+    # The column boxes open by themselves while the user has to choose.
+    shiny::observe({
+      raw <- file_items()
+      if (failed(raw)) return()
+      guess <- inv_guess_columns(names(raw))
+      session$sendCustomMessage("pp-open", list(id = ns("columns"), open = "?" %in% guess || any(guess[c("code", "demand", "unit_cost")] == "")))
     })
     mapping <- shiny::reactive(stats::setNames(lapply(names(inv_item_fields), function(field)
       input[[paste0("col_", field)]] %||% ""), names(inv_item_fields)))
+    # The columns that the open method needs. The list of items above stays as it is when a method or a unit changes.
+    check_columns <- function() inv_check_columns(mapping(), names(file_items()), c("demand", if (!identical(input$method, "abc")) c("order_cost", "holding"),
+      if (identical(input$method, "eoq")) "lead_time", if (identical(input$method, "epq")) "production"),
+      list(demand = input$demand_unit, lead_time = input$lead_unit, production = input$production_unit, holding = "year"))
     items <- shiny::reactive({
       raw <- raw_items()
       if (failed(raw)) return(raw)
@@ -447,13 +428,12 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       if (is.null(source_file())) return(NULL)
       data <- items()
       if (failed(data)) return(shiny::div(class = "alert alert-warning", conditionMessage(data)))
-      guess <- inv_guess_columns(names(file_items()))
-      unclear <- attr(guess, "unclear")
-      # Only while the suggested column is in use: another choice answers the question.
-      unclear <- unclear[vapply(names(unclear), function(field) identical(mapping()[[field]], guess[[field]]), logical(1))]
-      shiny::tagList(lapply(names(unclear), function(field) shiny::div(class = "alert alert-warning", sprintf(
-          "%s can come from the columns %s. %s is used. Change it under Which columns should the app read? if this is wrong.",
-          inv_item_fields[[field]], paste(unclear[[field]], collapse = ", "), guess[[field]]))),
+      headers <- names(file_items())
+      unclear <- names(Filter(function(column) column == "?", mapping()))
+      unused <- setdiff(headers, c(unlist(mapping()), unlist(attr(inv_guess_columns(headers), "unclear")[unclear])))
+      shiny::tagList(lapply(unclear, function(field) shiny::div(class = "alert alert-warning", inv_choose_text(field, headers))),
+        lapply(tryCatch(check_columns(), error = function(e) NULL), function(note) shiny::div(class = "alert alert-warning", note)),
+        if (length(unused)) shiny::p(class = "help-block", sprintf("Not used from the file: %s. If one of them belongs to the item values, choose it under Which columns should the app read?", facility_list(unused, Inf))),
         # Excel can show the number 7 as 007. The zeros are not in the cell, so they are not guessed.
         if (mapping()$code %in% attr(file_items(), "pp_number_columns")) shiny::p(class = "help-block", sprintf(
           "The item codes are numbers in the workbook and are read as %s. If Excel shows them with leading zeros (007), store the codes as text in Excel.",
@@ -490,7 +470,7 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       if (identical(units$demand, "none")) inv_stop("How long is one forecast period? Choose it under Time units, Demand is given per.")
       row <- item_row()
       if (failed(row)) stop(row)
-      if (!is.null(row)) inv_check_item(row)
+      if (!is.null(row)) { check_columns(); inv_check_item(row) }
       pick <- function(field, manual) {
         if (!is.null(row) && !is.na(row[[field]])) list(value = row[[field]], source = "File") else list(value = manual, source = "Manual")
       }
@@ -551,6 +531,7 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
         if (is.null(source_file())) inv_stop("Choose a file with an item list under Data source, or use the table.")
         data <- items()
         if (failed(data)) stop(data)
+        check_columns()
         codes <- data$code; demand <- data$demand; cost <- data$unit_cost
       } else {
         table <- inv_table_numbers(input$abc_table, "Items", c("code", "demand", "unit_cost"))
@@ -664,8 +645,10 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
         "Orders on the way", "On-hand at reorder", "Annual relevant cost")
       values <- matrix(NA_real_, nrow(data), length(columns), dimnames = list(NULL, columns))
       status <- rep("OK", nrow(data))
+      problem <- tryCatch({ check_columns(); NULL }, error = conditionMessage)
       for (i in seq_len(nrow(data))) {
         outcome <- tryCatch({
+          if (length(problem)) inv_stop(problem)
           inv_check_item(data[i, , drop = FALSE])
           demand <- inv_rate_per_year(data$demand[i], input$demand_unit, W())
           S <- if (!is.na(data$order_cost[i])) data$order_cost[i] else input$order_cost
@@ -881,12 +864,13 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       columns <- inv_demand_columns(names(raw))
       for (field in c("demand", "probability", "frequency")) if (length(columns[[field]]) > 1L) inv_stop(
         "The demand file has several ", field, " columns (", paste(columns[[field]], collapse = ", "), "). Keep one of them.")
-      if (!length(columns$demand)) inv_stop("The demand file needs a Demand column (found: ", paste(utils::head(names(raw), 5L), collapse = ", "), ").")
+      rename <- sprintf(" (found: %s). Change the name of the column in the file, or enter the table.", paste(names(raw), collapse = ", "))
+      if (!length(columns$demand)) inv_stop("The demand file needs a Demand column", rename)
       d_col <- columns$demand
       p_col <- columns$probability
       f_col <- columns$frequency
       demand <- inv_parse_numbers(raw[[d_col]], "Demand")
-      if (!length(c(p_col, f_col))) inv_stop("The demand file needs a Probability (or Frequency) column.")
+      if (!length(c(p_col, f_col))) inv_stop("The demand file needs a Probability (or Frequency) column", rename)
       weights <- nv_weights()
       if (weights$conflict && !length(weights$chosen)) inv_stop("The ", p_col, " and ", f_col,
         " columns of the file give different distributions. Choose the one to use.")
@@ -896,7 +880,10 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
         if (any(is.na(freq)) || any(freq < 0) || sum(freq) <= 0) inv_stop("Frequencies must be non-negative with a positive total.")
         freq / sum(freq)
       }
-      structure(data.frame(demand = demand, probability = probability), source = if (source == "probability") p_col else f_col)
+      used <- c(Demand = d_col, if (source == "probability") c(Probability = p_col) else c(Frequency = f_col))
+      structure(data.frame(demand = demand, probability = probability), source = used[[2L]],
+        notes = c(unlist(Map(pp_read_as, used, names(used))[!used %in% columns$known]),
+          if (length(setdiff(names(raw), used))) sprintf("Not used from the file: %s.", paste(setdiff(names(raw), used), collapse = ", "))))
     })
     newsvendor <- shiny::reactive(tryCatch({
       distribution <- if (identical(input$nv_dist, "discrete")) {
@@ -913,6 +900,7 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       penalty <- if (length(input$nv_penalty) && !is.na(input$nv_penalty)) input$nv_penalty else 0
       result <- inv_newsvendor(input$nv_cost, input$nv_price, input$nv_salvage, penalty, input$nv_start, distribution)
       result$source <- attr(distribution$table, "source")
+      result$notes <- attr(distribution$table, "notes")
       result
     }, error = identity))
     nv_policy <- shiny::reactive({
@@ -942,6 +930,7 @@ inventory_server <- function(id, library = NULL, forecast_offer = NULL, reset = 
       }
       notes <- if (!failed(r)) c(
         if (length(r$source)) sprintf("The distribution comes from the %s column of the file.", r$source),
+        r$notes,
         if (r$distribution == "discrete") "Discrete demand: Q* is the smallest demand value whose cumulative probability reaches the critical ratio.",
         if (r$distribution == "normal" && r$sd == 0) "With zero standard deviation demand is certain, so the target equals the mean.",
         if (r$stock > r$target) "The starting inventory already exceeds the target; the expected cost uses the actual starting stock.")
